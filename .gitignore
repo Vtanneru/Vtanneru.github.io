@@ -1,0 +1,18 @@
+node_modules/
+dist/
+.DS_Store
+**/.DS_Store
+*.log
+
+# Local tooling, agent skills, and archived iterations
+.playwright-mcp/
+.agent/
+.agents/
+.claude/
+.gemini/
+.opencode/
+archive/
+options/
+GEMINI.md
+skills-lock.json
+public/images/

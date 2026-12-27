@@ -1,0 +1,262 @@
+@import "tailwindcss";
+@source not "../archive";
+@source not "../options";
+
+@theme {
+  --font-display: "Schibsted Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-sans: "Schibsted Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+:root {
+  /* Masterclass AgX-Matched Palette — Carbon Obsidian, Milled Gunmetal, Titanium & Cryo-Steel */
+  --bg-obsidian: #06070A;
+  --bg-gunmetal: #0C0F14;
+  --bg-gunmetal-raised: #13171F;
+  --border-hairline: rgba(220, 226, 236, 0.11);
+  --border-hairline-strong: rgba(220, 226, 236, 0.24);
+  --ink-primary: #F4F5F7;
+  --ink-body: #C8CDD6;
+  --ink-secondary: #8E95A2;
+  --accent-steel: #7CA4D6;
+  --accent-steel-bright: #A8C6EA;
+  --accent-thermal: #E87A24;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+@layer base {
+  html {
+    background-color: var(--bg-obsidian);
+    color: var(--ink-primary);
+    font-family: var(--font-sans);
+    scroll-behavior: auto;
+    overflow-x: clip;
+    caret-color: var(--accent-steel-bright);
+    scrollbar-width: thin;
+    scrollbar-color: #252A34 var(--bg-obsidian);
+  }
+
+  body {
+    margin: 0;
+    padding: 0;
+    overflow-x: clip;
+    background-color: var(--bg-obsidian);
+    color: var(--ink-primary);
+    font-size: 16px;
+    line-height: 1.62;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-display);
+    text-wrap: balance;
+    color: var(--ink-primary);
+  }
+
+  p, li {
+    text-wrap: pretty;
+  }
+
+  ::selection {
+    background-color: rgba(122, 162, 212, 0.34);
+    color: #F3F4F6;
+  }
+
+  a:focus-visible,
+  button:focus-visible {
+    outline: 2px solid var(--accent-steel-bright);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+}
+
+html.lenis,
+html.lenis body {
+  height: auto;
+}
+
+.lenis.lenis-smooth {
+  scroll-behavior: auto !important;
+}
+
+.lenis.lenis-smooth [data-lenis-prevent] {
+  overscroll-behavior: contain;
+}
+
+.lenis.lenis-stopped {
+  overflow: hidden;
+}
+
+.tabular-data {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Milled Anodized Gunmetal Panel — seamless AgX color-graded integration */
+.graphite-panel {
+  background: linear-gradient(
+    180deg,
+    rgba(16, 19, 25, 0.89) 0%,
+    rgba(9, 11, 15, 0.94) 100%
+  );
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid var(--border-hairline);
+  box-shadow:
+    inset 0 1px 0 rgba(244, 246, 250, 0.08),
+    0 28px 64px -14px rgba(0, 0, 0, 0.82),
+    0 6px 18px rgba(0, 0, 0, 0.5);
+  transition: border-color 200ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .graphite-panel-interactive:hover {
+    border-color: var(--border-hairline-strong);
+  }
+}
+
+/* Primary Machined-Titanium CTA */
+.btn-primary {
+  background-color: #F3F4F6;
+  color: #07080A;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 8px 22px -6px rgba(0, 0, 0, 0.6);
+}
+
+.btn-primary:hover {
+  background-color: #E2E6EC;
+}
+
+/* Secondary Anodized-Gunmetal CTA */
+.btn-secondary {
+  background-color: rgba(16, 19, 25, 0.88);
+  color: #F3F4F6;
+  border: 1px solid rgba(216, 222, 232, 0.18);
+  box-shadow: inset 0 1px 0 rgba(243, 244, 246, 0.05);
+}
+
+.btn-secondary:hover {
+  border-color: rgba(163, 193, 232, 0.48);
+  background-color: rgba(22, 26, 34, 0.95);
+  color: #F3F4F6;
+}
+
+/* Subtle milled metal specification chip */
+.spec-chip {
+  background-color: rgba(216, 222, 232, 0.05);
+  border: 1px solid rgba(216, 222, 232, 0.12);
+  color: #C7CCD4;
+}
+
+/* Emil Kowalski GPU-only motion primitives */
+.btn-press {
+  transition:
+    transform 160ms var(--ease-out),
+    background-color 160ms ease,
+    color 160ms ease,
+    border-color 160ms ease;
+}
+
+.btn-press:active {
+  transform: scale(0.97);
+}
+
+.link-transition {
+  transition: color 160ms ease;
+}
+
+.row-transition {
+  transition: background-color 160ms ease, border-color 160ms ease;
+}
+
+.mobile-drawer-enter {
+  transform-origin: top center;
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  transition:
+    opacity 180ms var(--ease-drawer),
+    transform 220ms var(--ease-drawer);
+
+  @starting-style {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
+}
+
+.inspector-swap {
+  opacity: 1;
+  transform: translateY(0);
+  transition:
+    opacity 180ms var(--ease-out),
+    transform 180ms var(--ease-out);
+
+  @starting-style {
+    opacity: 0.45;
+    transform: translateY(4px);
+  }
+}
+
+.chapter-bar {
+  transform-origin: right center;
+  transition:
+    transform 200ms var(--ease-out),
+    background-color 160ms ease;
+}
+
+.chapter-label {
+  transition: opacity 160ms var(--ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .hover-nudge-down .nudge-icon {
+    transition: transform 180ms var(--ease-out);
+  }
+  .hover-nudge-down:hover .nudge-icon {
+    transform: translateY(2px);
+  }
+  .hover-nudge-rotate .nudge-icon {
+    transition: transform 240ms var(--ease-out);
+  }
+  .hover-nudge-rotate:hover .nudge-icon {
+    transform: rotate(-45deg);
+  }
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--bg-obsidian);
+}
+
+::-webkit-scrollbar-thumb {
+  background: #252A34;
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--accent-steel);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn-press:active {
+    transform: none;
+  }
+  .mobile-drawer-enter,
+  .inspector-swap {
+    transform: none !important;
+    transition: opacity 150ms ease;
+  }
+  .hover-nudge-down:hover .nudge-icon,
+  .hover-nudge-rotate:hover .nudge-icon {
+    transform: none;
+  }
+  .chapter-bar {
+    transition: background-color 150ms ease;
+  }
+}

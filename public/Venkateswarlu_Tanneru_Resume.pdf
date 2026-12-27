@@ -1,0 +1,83 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>
+endobj
+6 0 obj
+<< /Length 5020 >>
+stream
+BT /F2 18 Tf 0.07 0.09 0.13 rg 46 754.0 Td (VENKATESWARLU TANNERU) Tj ET
+BT /F1 10.5 Tf 0.24 0.29 0.38 rg 46 737.0 Td (Software Engineer, Cloud Infrastructure @ Apple | HPC & AI Systems) Tj ET
+BT /F1 8.8 Tf 0.35 0.40 0.48 rg 46 724.0 Td (Austin, TX  |  github.com/Vtanneru  |  linkedin.com/in/venkytanneru) Tj ET
+0.82 0.85 0.90 RG 0.7 w 46 716.0 m 566 716.0 l S
+BT /F2 10 Tf 0.14 0.39 0.92 rg 46 700.0 Td (EXPERIENCE) Tj ET
+0.82 0.85 0.90 RG 0.7 w 46 693.0 m 566 693.0 l S
+BT /F2 9.6 Tf 0.07 0.09 0.13 rg 46 681.0 Td (Apple | Software Engineer - Cloud Infrastructure) Tj ET
+BT /F1 8.4 Tf 0.38 0.43 0.52 rg 46 670.0 Td (Jan 2025 - Present | Austin, TX) Tj ET
+BT /F1 8.8 Tf 0.07 0.09 0.13 rg 54 659.0 Td (- Multi-cloud microservices & infrastructure across AWS, Ali Cloud, and GCP.) Tj ET
+BT /F2 9.6 Tf 0.07 0.09 0.13 rg 46 645.0 Td (Microsoft \(Contract via LTIMindtree\) | Software Engineer - HPC AI Infrastructure) Tj ET
+BT /F1 8.4 Tf 0.38 0.43 0.52 rg 46 634.0 Td (Jul 2023 - Jan 2025 | Remote) Tj ET
+BT /F1 8.8 Tf 0.07 0.09 0.13 rg 54 623.0 Td (- Optimized InfiniBand HPC clusters and built real-time visualization platforms using Go, Python,) Tj ET
+BT /F1 8.8 Tf 0.07 0.09 0.13 rg 54 612.0 Td (  and Kubernetes.) Tj ET
+BT /F2 9.6 Tf 0.07 0.09 0.13 rg 46 598.0 Td (UF Innovate | Software Engineer - Cloud Infrastructure) Tj ET
+BT /F1 8.4 Tf 0.38 0.43 0.52 rg 46 587.0 Td (Mar 2022 - Mar 2023 | Gainesville, FL) Tj ET
+BT /F1 8.8 Tf 0.07 0.09 0.13 rg 54 576.0 Td (- Cloud and network infrastructure engineering.) Tj ET
+BT /F2 10 Tf 0.14 0.39 0.92 rg 46 558.0 Td (SELECTED PUBLICATIONS) Tj ET
+0.82 0.85 0.90 RG 0.7 w 46 551.0 m 566 551.0 l S
+BT /F1 8.3 Tf 0.07 0.09 0.13 rg 50 539.0 Td (- IEEE Access \(Early Access, Dec 2026\): "Inference Recovery Semantics for Kubernetes-Hosted LLMs:) Tj ET
+BT /F1 8.3 Tf 0.07 0.09 0.13 rg 50 528.6 Td (  Functional Readiness, State Persistence, and Accelerator Recovery" \(DOI:) Tj ET
+BT /F1 8.3 Tf 0.07 0.09 0.13 rg 50 518.2 Td (  10.1109/ACCESS.2026.3765067\)) Tj ET
+BT /F1 8.3 Tf 0.07 0.09 0.13 rg 50 506.3 Td (- Springer LNNS Vol. 2358 \(ICICCS 2026, Ch. 44\): "CommAware: Communication-Aware Job Placement for) Tj ET
+BT /F1 8.3 Tf 0.07 0.09 0.13 rg 50 495.9 Td (  Multi-Tenant Cloud-HPC Clusters") Tj ET
+BT /F1 8.3 Tf 0.07 0.09 0.13 rg 50 484.0 Td (- Springer LNNS Vol. 2333 \(ICCCN 2026, Ch. 42\): "GradeNet: Intelligent Network Slicing for) Tj ET
+BT /F1 8.3 Tf 0.07 0.09 0.13 rg 50 473.6 Td (  Multi-Tenant HPC Clusters") Tj ET
+BT /F1 8.3 Tf 0.07 0.09 0.13 rg 50 461.7 Td (- JETNR \(Mar 2026\): "HPIDF: A Hybrid SDAE-Random Forest for Exascale Interconnect Prognostics") Tj ET
+BT /F1 8.3 Tf 0.07 0.09 0.13 rg 50 449.8 Td (- TechRxiv \(Feb 2026\): "Exascale-Ready Scientific Foundation Models via Multi-Dimensional Hybrid) Tj ET
+BT /F1 8.3 Tf 0.07 0.09 0.13 rg 50 439.4 Td (  Parallelism and Topology-Aware Scheduling") Tj ET
+BT /F1 8.3 Tf 0.07 0.09 0.13 rg 50 427.5 Td (- TechRxiv \(Feb 2026\): "SAIH: A Scalable Evaluation Methodology for Understanding AI Performance) Tj ET
+BT /F1 8.3 Tf 0.07 0.09 0.13 rg 50 417.1 Td (  Trends on HPC Systems") Tj ET
+BT /F1 8.3 Tf 0.07 0.09 0.13 rg 50 405.2 Td (- IJSRST \(Jun 2023\): "Elixir: Train a Large Language Model on a Small GPU Cluster") Tj ET
+BT /F2 10 Tf 0.14 0.39 0.92 rg 46 389.3 Td (PROJECTS) Tj ET
+0.82 0.85 0.90 RG 0.7 w 46 382.3 m 566 382.3 l S
+BT /F1 8.6 Tf 0.07 0.09 0.13 rg 50 370.3 Td (- Identity Verification System Using Blockchain | github.com/Vtanneru/Identity-Verification-system) Tj ET
+BT /F1 8.6 Tf 0.07 0.09 0.13 rg 50 359.3 Td (- IoT Authentication Using Blockchain | github.com/Vtanneru/Iot_Auth_Blockchain) Tj ET
+BT /F1 8.6 Tf 0.07 0.09 0.13 rg 50 348.3 Td (- Neural Networks CNN/RNN S&P 500 Prediction | github.com/Vtanneru/CAP6615-Neural-Networks) Tj ET
+BT /F1 8.6 Tf 0.07 0.09 0.13 rg 50 337.3 Td (- Experimental Evaluation of High-Speed Jet Flow \(CD Nozzles & CFD, Hindustan University\)) Tj ET
+BT /F2 10 Tf 0.14 0.39 0.92 rg 46 322.3 Td (HONORS, LEADERSHIP & CERTIFICATIONS) Tj ET
+0.82 0.85 0.90 RG 0.7 w 46 315.3 m 566 315.3 l S
+BT /F1 8.6 Tf 0.07 0.09 0.13 rg 50 303.3 Td (- IEEE-Eta Kappa Nu \(IEEE-HKN\) Professional Member \(Eta Chapter, Dec 2026\)) Tj ET
+BT /F1 8.6 Tf 0.07 0.09 0.13 rg 50 292.3 Td (- IEEE-HKN Research Mentor \(2026 Innovating the Future Papers Conference\)) Tj ET
+BT /F1 8.6 Tf 0.07 0.09 0.13 rg 50 281.3 Td (- AWS Certified DevOps Engineer - Professional) Tj ET
+BT /F1 8.6 Tf 0.07 0.09 0.13 rg 50 270.3 Td (- Self-Driving Cars Specialization \(University of Toronto / CARLA\)) Tj ET
+BT /F1 8.6 Tf 0.07 0.09 0.13 rg 50 259.3 Td (- Achievement Award Scholarship \(UF Herbert Wertheim College of Engineering, Jun 2021\)) Tj ET
+BT /F2 10 Tf 0.14 0.39 0.92 rg 46 244.3 Td (EDUCATION) Tj ET
+0.82 0.85 0.90 RG 0.7 w 46 237.3 m 566 237.3 l S
+BT /F2 9 Tf 0.07 0.09 0.13 rg 46 225.3 Td (M.S. Computer Science | University of Florida \(2021 - 2023\)) Tj ET
+BT /F2 9 Tf 0.07 0.09 0.13 rg 46 213.8 Td (B.E. Aerospace, Aeronautical & Astronautical Engineering | Hindustan University) Tj ET
+endstream
+endobj
+xref
+0 7
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000251 00000 n 
+0000000321 00000 n 
+0000000396 00000 n 
+trailer
+<< /Size 7 /Root 1 0 R >>
+startxref
+5468
+%%EOF
