@@ -1,10 +1,11 @@
 import { Component, useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
-import { Environment, Lightformer } from '@react-three/drei'
+import { Environment, Lightformer, MeshReflectorMaterial } from '@react-three/drei'
 import {
   EffectComposer,
   Bloom,
+  N8AO,
   Vignette,
   ToneMapping,
   BrightnessContrast,
@@ -12,6 +13,13 @@ import {
   Noise,
 } from '@react-three/postprocessing'
 import { ToneMappingMode } from 'postprocessing'
+import {
+  createAerospacePBR,
+  createIndustrialSteelPBR,
+  createRunwayPBR,
+  ensureUv2,
+} from './proceduralTextures'
+import { ScrollMotionBlur } from './MotionBlurEffect'
 
 /* ========================================================================== */
 /* GPU CLUSTER TOPOLOGY — 7 PUBLICATIONS MAPPED 1-TO-1 TO 3D GPU MODULES      */
@@ -44,17 +52,8 @@ const GPU_LINKS = [
 
 const WORLD_UP = new THREE.Vector3(0, 1, 0)
 
-/**
- * Strictly monotonic C1-smooth mapping from page scroll ratio p in [0..1]
- * to normalized arc-length u in [0..1] along the continuous 3D camera spline.
- * Guarantees constant smooth motion (du/dp > 0 everywhere, ZERO stop-start pauses)
- * while aligning Hero (0-25%), Curved Steel Pipeline (25-54%), GPU Data Center Hall (54-82%),
- * and Elevated Overview (82-100%) to the exact physical camera positions.
- */
 function mapScrollToSplineU(p) {
   const x = THREE.MathUtils.clamp(p, 0, 1)
-  // Strictly monotonic C1 PCHIP curve (m > 0 everywhere -> zero pauses, zero chop)
-  // Aligns UF Innovate (0.44-0.54) directly with the flaring diffuser reveal into the GPU Vault (0.56-0.78)
   const xs = [0.0, 0.25, 0.46, 0.58, 0.78, 1.0]
   const ys = [0.0, 0.30, 0.67, 0.85, 0.94, 1.0]
   const ms = [1.15, 1.48, 1.65, 0.92, 0.34, 0.24]
@@ -83,9 +82,6 @@ function mapScrollToSplineU(p) {
 /* CONTINUOUS CURVED WORLD SPLINES (C² SMOOTH ARC-LENGTH PARAMETERIZED)       */
 /* ========================================================================== */
 function createPipelineCurve() {
-  // Smooth S-curve anchored at the concrete/steel portal (+18.5, 0.2, -34),
-  // curving cleanly to align straight along -Z by Z = -94 so the flared diffuser
-  // opens directly onto the 7-GPU Data Center Vault with unbroken sightlines!
   return new THREE.CatmullRomCurve3(
     [
       new THREE.Vector3(18.5, 0.2, -34.0),
@@ -101,8 +97,6 @@ function createPipelineCurve() {
 }
 
 function createJetFlightCurve(pipelineCurve) {
-  // Smooth continuous flight: runway -> rightward liftoff -> portal -> THROUGH curved steel pipe
-  // -> glides out of the flaring diffuser right ABOVE the coolant spillway & 7 GPUs, leading your eye directly onto the cluster!
   const p0 = pipelineCurve.getPointAt(0.0)
   const p1 = pipelineCurve.getPointAt(0.26)
   const p2 = pipelineCurve.getPointAt(0.56)
@@ -157,12 +151,10 @@ function createChamferedBoxGeo(w, h, d, bevel = 0.024) {
     curveSegments: 8,
   })
   geo.center()
-  return geo
+  return ensureUv2(geo)
 }
 
 function buildLoftedStealthAirframe() {
-  // Smooth Catmull-Rom interpolated axial stations (38 stations x 48 radial segments)
-  // eliminates all polygon facets along the nosecone, canopy shoulders, and engine collar!
   const control = [
     [-5.65, 0.008, 0.008, 0.008, 0.0],
     [-5.15, 0.14, 0.08, 0.055, 0.0],
@@ -177,7 +169,6 @@ function buildLoftedStealthAirframe() {
     [2.38, 0.63, 0.46, 0.44, 0.0],
   ]
 
-  // Build smooth spline interpolators for every fuselage profile parameter
   const cWidth = new THREE.SplineCurve(control.map((s) => new THREE.Vector2(s[0], s[1])))
   const cTop = new THREE.SplineCurve(control.map((s) => new THREE.Vector2(s[0], s[2])))
   const cBelly = new THREE.SplineCurve(control.map((s) => new THREE.Vector2(s[0], s[3])))
@@ -233,12 +224,9 @@ function buildLoftedStealthAirframe() {
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
   geo.setIndex(indices)
   geo.computeVertexNormals()
-  return geo
+  return ensureUv2(geo)
 }
 
-/**
- * Smooth 21-point NACA-style supersonic cambered airfoil surface with cleanly closed rounded wingtip.
- */
 function buildTaperedAirfoilSurface({
   rootX,
   tipX,
@@ -253,22 +241,18 @@ function buildTaperedAirfoilSurface({
   mirrorX = false,
 }) {
   const spanSegs = 18
-  // Smooth 21-point supersonic airfoil cross-section (cosine clustered near leading/trailing edges)
   const profileU = []
   const profileH = []
   const halfPts = 10
   for (let k = 0; k <= halfPts; k++) {
     const u = 0.5 * (1 - Math.cos((k / halfPts) * Math.PI))
-    // Smooth NACA-like biconvex supersonic camber
-    const h = Math.sin(Math.pow(u, 0.72) * Math.PI) * 0.54
     profileU.push(u)
-    profileH.push(h)
+    profileH.push(Math.sin(Math.pow(u, 0.72) * Math.PI) * 0.54)
   }
   for (let k = halfPts - 1; k >= 0; k--) {
     const u = 0.5 * (1 - Math.cos((k / halfPts) * Math.PI))
-    const h = -Math.sin(Math.pow(u, 0.76) * Math.PI) * 0.36
     profileU.push(u)
-    profileH.push(h)
+    profileH.push(-Math.sin(Math.pow(u, 0.76) * Math.PI) * 0.36)
   }
 
   const positions = []
@@ -282,7 +266,6 @@ function buildTaperedAirfoilSurface({
     const yBase = THREE.MathUtils.lerp(rootY, tipY, s)
     const leadZ = THREE.MathUtils.lerp(rootLeadZ, tipLeadZ, s)
     const trailZ = THREE.MathUtils.lerp(rootTrailZ, tipTrailZ, s)
-    // Smoothly close tip thickness to 0 at the final wingtip cap
     const tipPinch = i === spanSegs ? 0.0 : 1.0
     const thick = THREE.MathUtils.lerp(rootThick, tipThick, Math.pow(s, 0.85)) * tipPinch
 
@@ -315,7 +298,7 @@ function buildTaperedAirfoilSurface({
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
   geo.setIndex(indices)
   geo.computeVertexNormals()
-  return geo
+  return ensureUv2(geo)
 }
 
 function buildTaperedVerticalFin(sideSign) {
@@ -373,16 +356,12 @@ function buildTaperedVerticalFin(sideSign) {
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
   geo.setIndex(indices)
   geo.computeVertexNormals()
-  return geo
+  return ensureUv2(geo)
 }
 
 /* ========================================================================== */
-/* WATERTIGHT CURVED PIPELINE SHELL & FULL-WIDTH CHANNEL WATER BUILDERS       */
+/* WATERTIGHT FLARING STEEL PIPELINE & CONTINUOUS CHANNEL WATER BUILDERS      */
 /* ========================================================================== */
-/**
- * Curved steel tunnel shell whose final 14% flares gracefully outward into a wide
- * architectural diffuser throat opening seamlessly into the Data Center Vault ceiling!
- */
 function buildCurvedTunnelShell(curve, segments, radialSegments, baseRadius) {
   const positions = []
   const normals = []
@@ -399,7 +378,6 @@ function buildCurvedTunnelShell(curve, segments, radialSegments, baseRadius) {
   for (let i = 0; i <= segments; i++) {
     const v = i / segments
     getLevelFrame(curve, v, pos, tan, right, up)
-    // Smoothly flare the final 14% of the tunnel radius from 5.35 -> 7.65 into the Data Center Vault!
     const flare = THREE.MathUtils.smoothstep(v, 0.84, 1.0)
     const radius = baseRadius + flare * flare * 2.35
 
@@ -410,7 +388,6 @@ function buildCurvedTunnelShell(curve, segments, radialSegments, baseRadius) {
       const s = Math.sin(theta)
 
       nrm.set(0, 0, 0).addScaledVector(right, c).addScaledVector(up, s).normalize()
-      // Lift flare slightly upward so the ceiling opens majestically into the compute hall
       pt.copy(pos)
         .addScaledVector(nrm, radius)
         .addScaledVector(up, flare * flare * 1.15)
@@ -437,21 +414,15 @@ function buildCurvedTunnelShell(curve, segments, radialSegments, baseRadius) {
   geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3))
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
   geo.setIndex(indices)
-  return geo
+  return ensureUv2(geo)
 }
 
-/**
- * Continuous watertight water channel: flows wall-to-wall (width 10.75) through the entire
- * curved steel pipeline AND narrows gracefully down the machined Data Center spillway trough
- * straight into the stainless Cold-Plate Distribution Manifold Hub at Z = -111.6!
- */
 function buildWatertightChannelSurface(curve, lengthSegments, widthSegments, width, yOffset) {
   const positions = []
   const normals = []
   const uvs = []
   const indices = []
 
-  // Extend the water centerline seamlessly from tunnel end (0, 0.32, -100) to manifold hub (0, 0.15, -111.6)
   const pts = []
   for (let k = 0; k <= 20; k++) {
     pts.push(curve.getPointAt(k / 20))
@@ -471,12 +442,9 @@ function buildWatertightChannelSurface(curve, lengthSegments, widthSegments, wid
     const v = i / lengthSegments
     getLevelFrame(extendedCurve, v, pos, tan, right, up)
 
-    // Smoothly feather water under the intake tarmac threshold at v < 0.04
     const sillDrop = (1 - THREE.MathUtils.smoothstep(v, 0.0, 0.04)) * 0.58
-    // Gracefully funnel full tunnel water width (10.75) into the machined 2.2-wide manifold spillway at v > 0.84!
     const funnel = THREE.MathUtils.smoothstep(v, 0.83, 0.98)
     const localWidth = THREE.MathUtils.lerp(width, 2.15, funnel)
-    // Match exact floor level of the Data Center manifold trench (-1.85 -> -1.78)
     const localY = THREE.MathUtils.lerp(yOffset, -1.86, funnel)
 
     for (let j = 0; j <= widthSegments; j++) {
@@ -510,7 +478,7 @@ function buildWatertightChannelSurface(curve, lengthSegments, widthSegments, wid
   return geo
 }
 
-function createOffsetCurve(curve, rightOffset, upOffset, samples = 28) {
+function createOffsetCurve(curve, rightOffset, upOffset, samples = 36) {
   const pts = []
   const pos = new THREE.Vector3()
   const tan = new THREE.Vector3()
@@ -524,413 +492,134 @@ function createOffsetCurve(curve, rightOffset, upOffset, samples = 28) {
 }
 
 /* ========================================================================== */
-/* PROCEDURAL PBR TEXTURES: AEROSPACE PANELS, WEATHERED RUNWAY, STEEL PLATES  */
-/* ========================================================================== */
-function createAerospacePanelTextures() {
-  const size = 1024
-  const albedoCanvas = document.createElement('canvas')
-  albedoCanvas.width = size
-  albedoCanvas.height = size
-  const aCtx = albedoCanvas.getContext('2d')
-
-  const bumpCanvas = document.createElement('canvas')
-  bumpCanvas.width = size
-  bumpCanvas.height = size
-  const bCtx = bumpCanvas.getContext('2d')
-
-  const roughCanvas = document.createElement('canvas')
-  roughCanvas.width = size
-  roughCanvas.height = size
-  const rCtx = roughCanvas.getContext('2d')
-
-  aCtx.fillStyle = '#242830'
-  aCtx.fillRect(0, 0, size, size)
-  bCtx.fillStyle = '#808080'
-  bCtx.fillRect(0, 0, size, size)
-  rCtx.fillStyle = '#707070'
-  rCtx.fillRect(0, 0, size, size)
-
-  let seed = 4242
-  const rand = () => {
-    seed = (seed * 16807) % 2147483647
-    return (seed - 1) / 2147483646
-  }
-
-  const cols = 8
-  const rows = 8
-  const pw = size / cols
-  const ph = size / rows
-
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      const shade = Math.floor(28 + rand() * 15)
-      aCtx.fillStyle = `rgb(${shade}, ${shade + 3}, ${shade + 7})`
-      aCtx.fillRect(c * pw + 2, r * ph + 2, pw - 4, ph - 4)
-
-      const rough = Math.floor(96 + rand() * 44)
-      rCtx.fillStyle = `rgb(${rough}, ${rough}, ${rough})`
-      rCtx.fillRect(c * pw + 2, r * ph + 2, pw - 4, ph - 4)
-
-      aCtx.strokeStyle = 'rgba(8, 10, 14, 0.72)'
-      aCtx.lineWidth = 2
-      aCtx.strokeRect(c * pw + 1, r * ph + 1, pw - 2, ph - 2)
-
-      bCtx.strokeStyle = '#303030'
-      bCtx.lineWidth = 2.5
-      bCtx.strokeRect(c * pw + 1, r * ph + 1, pw - 2, ph - 2)
-
-      bCtx.fillStyle = '#505050'
-      for (let k = 12; k < pw - 8; k += 22) {
-        bCtx.fillRect(c * pw + k, r * ph + 7, 2.2, 2.2)
-        bCtx.fillRect(c * pw + k, (r + 1) * ph - 9, 2.2, 2.2)
-      }
-    }
-  }
-
-  for (let i = 0; i < 3200; i++) {
-    const x = rand() * size
-    const y = rand() * size
-    const len = 30 + rand() * 140
-    const v = Math.floor(110 + rand() * 42)
-    bCtx.strokeStyle = `rgba(${v},${v},${v},0.16)`
-    bCtx.lineWidth = 0.8
-    bCtx.beginPath()
-    bCtx.moveTo(x, y)
-    bCtx.lineTo(x + len, y)
-    bCtx.stroke()
-  }
-
-  const map = new THREE.CanvasTexture(albedoCanvas)
-  map.colorSpace = THREE.SRGBColorSpace
-  map.wrapS = THREE.RepeatWrapping
-  map.wrapT = THREE.RepeatWrapping
-
-  const bumpMap = new THREE.CanvasTexture(bumpCanvas)
-  bumpMap.wrapS = THREE.RepeatWrapping
-  bumpMap.wrapT = THREE.RepeatWrapping
-
-  const roughnessMap = new THREE.CanvasTexture(roughCanvas)
-  roughnessMap.wrapS = THREE.RepeatWrapping
-  roughnessMap.wrapT = THREE.RepeatWrapping
-
-  return { map, bumpMap, roughnessMap }
-}
-
-/**
- * Procedural weathered aerospace runway concrete & damp asphalt map:
- * expansion joints, rubber tire touchdown streaks, aggregate grain, subtle painted threshold markings.
- */
-function createWeatheredRunwayTextures() {
-  const size = 1024
-  const albedoCanvas = document.createElement('canvas')
-  albedoCanvas.width = size
-  albedoCanvas.height = size
-  const aCtx = albedoCanvas.getContext('2d')
-
-  const bumpCanvas = document.createElement('canvas')
-  bumpCanvas.width = size
-  bumpCanvas.height = size
-  const bCtx = bumpCanvas.getContext('2d')
-
-  const roughCanvas = document.createElement('canvas')
-  roughCanvas.width = size
-  roughCanvas.height = size
-  const rCtx = roughCanvas.getContext('2d')
-
-  // Deep weathered night tarmac base
-  aCtx.fillStyle = '#0c0e12'
-  aCtx.fillRect(0, 0, size, size)
-  bCtx.fillStyle = '#808080'
-  bCtx.fillRect(0, 0, size, size)
-  rCtx.fillStyle = '#929292'
-  rCtx.fillRect(0, 0, size, size)
-
-  let seed = 9001
-  const rand = () => {
-    seed = (seed * 16807) % 2147483647
-    return (seed - 1) / 2147483646
-  }
-
-  // Asphalt aggregate speckle + subtle damp specular patches
-  for (let i = 0; i < 16000; i++) {
-    const x = rand() * size
-    const y = rand() * size
-    const v = Math.floor(8 + rand() * 18)
-    aCtx.fillStyle = `rgba(${v}, ${v + 1}, ${v + 3}, 0.55)`
-    aCtx.fillRect(x, y, 2, 2)
-
-    const bv = Math.floor(104 + rand() * 52)
-    bCtx.fillStyle = `rgb(${bv},${bv},${bv})`
-    bCtx.fillRect(x, y, 2, 2)
-  }
-
-  // Subtle damp rain-sheen patches on tarmac roughness map
-  for (let i = 0; i < 48; i++) {
-    const x = rand() * size
-    const y = rand() * size
-    const rad = 40 + rand() * 140
-    const grad = rCtx.createRadialGradient(x, y, 4, x, y, rad)
-    grad.addColorStop(0, 'rgba(38, 38, 38, 0.55)')
-    grad.addColorStop(1, 'rgba(150, 150, 150, 0)')
-    rCtx.fillStyle = grad
-    rCtx.fillRect(x - rad, y - rad, rad * 2, rad * 2)
-  }
-
-  // Concrete runway slab expansion joints
-  aCtx.strokeStyle = 'rgba(4, 5, 7, 0.82)'
-  aCtx.lineWidth = 3
-  bCtx.strokeStyle = '#323232'
-  bCtx.lineWidth = 3
-  for (let y = 0; y < size; y += 128) {
-    aCtx.beginPath()
-    aCtx.moveTo(0, y)
-    aCtx.lineTo(size, y)
-    aCtx.stroke()
-    bCtx.beginPath()
-    bCtx.moveTo(0, y)
-    bCtx.lineTo(size, y)
-    bCtx.stroke()
-  }
-  for (let x = 0; x < size; x += 256) {
-    aCtx.beginPath()
-    aCtx.moveTo(x, 0)
-    aCtx.lineTo(x, size)
-    aCtx.stroke()
-    bCtx.beginPath()
-    bCtx.moveTo(x, 0)
-    bCtx.lineTo(x, size)
-    bCtx.stroke()
-  }
-
-  // Subtle dark rubber tire touchdown skid marks flanking runway centerline
-  for (let i = 0; i < 60; i++) {
-    const side = i % 2 === 0 ? -1 : 1
-    const x = size * 0.5 + side * (55 + rand() * 90)
-    const y = rand() * size
-    const h = 90 + rand() * 240
-    aCtx.fillStyle = 'rgba(3, 4, 5, 0.34)'
-    aCtx.fillRect(x, y, 4 + rand() * 8, h)
-  }
-
-  // Weathered muted painted shoulder lines (x = 0.14 & x = 0.86) and dashed centerline
-  aCtx.fillStyle = 'rgba(175, 182, 192, 0.34)'
-  aCtx.fillRect(size * 0.13, 0, 10, size)
-  aCtx.fillRect(size * 0.87 - 10, 0, 10, size)
-
-  aCtx.fillStyle = 'rgba(198, 204, 212, 0.44)'
-  for (let y = 32; y < size; y += 256) {
-    aCtx.fillRect(size * 0.5 - 7, y, 14, 148)
-  }
-
-  // Softly fade left & right asphalt shoulders into #07080A surrounding ground so there is ZERO hard rectangle seam!
-  const leftFade = aCtx.createLinearGradient(0, 0, size * 0.12, 0)
-  leftFade.addColorStop(0, '#07080a')
-  leftFade.addColorStop(1, 'rgba(7, 8, 10, 0)')
-  aCtx.fillStyle = leftFade
-  aCtx.fillRect(0, 0, size * 0.12, size)
-
-  const rightFade = aCtx.createLinearGradient(size * 0.88, 0, size, 0)
-  rightFade.addColorStop(0, 'rgba(7, 8, 10, 0)')
-  rightFade.addColorStop(1, '#07080a')
-  aCtx.fillStyle = rightFade
-  aCtx.fillRect(size * 0.88, 0, size * 0.12, size)
-
-  const map = new THREE.CanvasTexture(albedoCanvas)
-  map.colorSpace = THREE.SRGBColorSpace
-  map.wrapS = THREE.ClampToEdgeWrapping
-  map.wrapT = THREE.RepeatWrapping
-  map.repeat.set(1, 3.2)
-
-  const bumpMap = new THREE.CanvasTexture(bumpCanvas)
-  bumpMap.wrapS = THREE.RepeatWrapping
-  bumpMap.wrapT = THREE.RepeatWrapping
-  bumpMap.repeat.set(1, 3.2)
-
-  const roughnessMap = new THREE.CanvasTexture(roughCanvas)
-  roughnessMap.wrapS = THREE.RepeatWrapping
-  roughnessMap.wrapT = THREE.RepeatWrapping
-  roughnessMap.repeat.set(1, 3.2)
-
-  return { map, bumpMap, roughnessMap }
-}
-
-function createIndustrialSteelTextures() {
-  const size = 512
-  const albedoCanvas = document.createElement('canvas')
-  albedoCanvas.width = size
-  albedoCanvas.height = size
-  const aCtx = albedoCanvas.getContext('2d')
-
-  const bumpCanvas = document.createElement('canvas')
-  bumpCanvas.width = size
-  bumpCanvas.height = size
-  const bCtx = bumpCanvas.getContext('2d')
-
-  const roughCanvas = document.createElement('canvas')
-  roughCanvas.width = size
-  roughCanvas.height = size
-  const rCtx = roughCanvas.getContext('2d')
-
-  aCtx.fillStyle = '#363c46'
-  aCtx.fillRect(0, 0, size, size)
-  bCtx.fillStyle = '#808080'
-  bCtx.fillRect(0, 0, size, size)
-  rCtx.fillStyle = '#585858'
-  rCtx.fillRect(0, 0, size, size)
-
-  let seed = 8891
-  const rand = () => {
-    seed = (seed * 16807) % 2147483647
-    return (seed - 1) / 2147483646
-  }
-
-  for (let r = 0; r < 4; r++) {
-    for (let c = 0; c < 4; c++) {
-      const sh = Math.floor(46 + rand() * 18)
-      aCtx.fillStyle = `rgb(${sh}, ${sh + 3}, ${sh + 6})`
-      aCtx.fillRect(c * 128 + 2, r * 128 + 2, 124, 124)
-
-      bCtx.strokeStyle = '#242424'
-      bCtx.lineWidth = 3
-      bCtx.strokeRect(c * 128 + 1, r * 128 + 1, 126, 126)
-
-      rCtx.strokeStyle = '#a0a0a0'
-      rCtx.lineWidth = 4
-      rCtx.strokeRect(c * 128 + 1, r * 128 + 1, 126, 126)
-    }
-  }
-
-  for (let i = 0; i < 2400; i++) {
-    const x = rand() * size
-    const y = rand() * size
-    const len = 35 + rand() * 180
-    const v = Math.floor(96 + rand() * 68)
-    bCtx.strokeStyle = `rgba(${v},${v},${v},0.22)`
-    bCtx.lineWidth = 0.8 + rand() * 0.9
-    bCtx.beginPath()
-    bCtx.moveTo(x, y)
-    bCtx.lineTo(x + len, y)
-    bCtx.stroke()
-
-    const rv = Math.floor(64 + rand() * 78)
-    rCtx.strokeStyle = `rgba(${rv},${rv},${rv},0.24)`
-    rCtx.beginPath()
-    rCtx.moveTo(x, y)
-    rCtx.lineTo(x + len, y)
-    rCtx.stroke()
-  }
-
-  const map = new THREE.CanvasTexture(albedoCanvas)
-  map.colorSpace = THREE.SRGBColorSpace
-  map.wrapS = THREE.RepeatWrapping
-  map.wrapT = THREE.RepeatWrapping
-
-  const bumpMap = new THREE.CanvasTexture(bumpCanvas)
-  bumpMap.wrapS = THREE.RepeatWrapping
-  bumpMap.wrapT = THREE.RepeatWrapping
-
-  const roughnessMap = new THREE.CanvasTexture(roughCanvas)
-  roughnessMap.wrapS = THREE.RepeatWrapping
-  roughnessMap.wrapT = THREE.RepeatWrapping
-
-  return { map, bumpMap, roughnessMap }
-}
-
-/* ========================================================================== */
-/* SHARED PHOTOREALISTIC PBR MATERIAL SUITE                                   */
+/* SHARED PBR MATERIAL SUITE (TRUE SOBEL NORMAL MAPS + ROUGHNESS + AO + SSS)  */
 /* ========================================================================== */
 function useHardwareMaterials() {
   return useMemo(() => {
-    const air = createAerospacePanelTextures()
-    const steel = createIndustrialSteelTextures()
-    const runwayTex = createWeatheredRunwayTextures()
+    const air = createAerospacePBR()
+    const steel = createIndustrialSteelPBR()
+    const runway = createRunwayPBR()
 
     const stealthAirframe = new THREE.MeshPhysicalMaterial({
       map: air.map,
-      bumpMap: air.bumpMap,
-      bumpScale: 0.022,
+      normalMap: air.normalMap,
+      normalScale: new THREE.Vector2(0.75, 0.75),
       roughnessMap: air.roughnessMap,
+      aoMap: air.aoMap,
+      aoMapIntensity: 0.9,
       metalness: 0.78,
-      roughness: 0.44,
-      clearcoat: 0.16,
-      clearcoatRoughness: 0.36,
+      roughness: 1.0, // Driven directly by procedural roughnessMap!
+      clearcoat: 0.18,
+      clearcoatRoughness: 0.34,
       side: THREE.DoubleSide,
     })
 
     const titanium = new THREE.MeshPhysicalMaterial({
-      color: new THREE.Color('#8e949f'),
-      metalness: 0.94,
-      roughness: 0.28,
-      clearcoat: 0.18,
-      clearcoatRoughness: 0.26,
-      bumpMap: steel.bumpMap,
-      bumpScale: 0.014,
+      color: new THREE.Color('#9097a3'),
+      normalMap: steel.normalMap,
+      normalScale: new THREE.Vector2(0.42, 0.42),
       roughnessMap: steel.roughnessMap,
+      aoMap: steel.aoMap,
+      aoMapIntensity: 0.75,
+      metalness: 0.95,
+      roughness: 0.65,
+      clearcoat: 0.2,
+      clearcoatRoughness: 0.25,
     })
 
     const heatBluedTitanium = new THREE.MeshPhysicalMaterial({
-      color: new THREE.Color('#656d7a'),
-      metalness: 0.96,
-      roughness: 0.24,
-      iridescence: 0.55,
-      iridescenceIOR: 1.5,
-      iridescenceThicknessMinimum: 180,
-      iridescenceThicknessMaximum: 410,
-      bumpMap: steel.bumpMap,
-      bumpScale: 0.018,
+      color: new THREE.Color('#68707f'),
+      normalMap: steel.normalMap,
+      normalScale: new THREE.Vector2(0.55, 0.55),
       roughnessMap: steel.roughnessMap,
+      aoMap: steel.aoMap,
+      aoMapIntensity: 0.85,
+      metalness: 0.96,
+      roughness: 0.52,
+      iridescence: 0.62,
+      iridescenceIOR: 1.5,
+      iridescenceThicknessMinimum: 185,
+      iridescenceThicknessMaximum: 420,
     })
 
     const pipelineWall = new THREE.MeshPhysicalMaterial({
       map: steel.map,
-      bumpMap: steel.bumpMap,
-      bumpScale: 0.028,
+      normalMap: steel.normalMap,
+      normalScale: new THREE.Vector2(0.95, 0.95),
       roughnessMap: steel.roughnessMap,
+      aoMap: steel.aoMap,
+      aoMapIntensity: 1.0,
       metalness: 0.88,
-      roughness: 0.34,
-      clearcoat: 0.14,
-      clearcoatRoughness: 0.35,
+      roughness: 0.88,
+      clearcoat: 0.16,
+      clearcoatRoughness: 0.34,
       side: THREE.DoubleSide,
     })
 
     const brushedSteel = new THREE.MeshPhysicalMaterial({
-      color: new THREE.Color('#6b727f'),
-      metalness: 0.92,
-      roughness: 0.28,
-      clearcoat: 0.15,
-      clearcoatRoughness: 0.3,
-      bumpMap: steel.bumpMap,
-      bumpScale: 0.02,
+      color: new THREE.Color('#6d7583'),
+      normalMap: steel.normalMap,
+      normalScale: new THREE.Vector2(0.65, 0.65),
       roughnessMap: steel.roughnessMap,
+      aoMap: steel.aoMap,
+      aoMapIntensity: 0.85,
+      metalness: 0.92,
+      roughness: 0.7,
+      clearcoat: 0.16,
+      clearcoatRoughness: 0.28,
       side: THREE.DoubleSide,
     })
 
-    // Matte reinforced concrete bulkhead anchoring the tunnel portal into the ground
     const portalConcrete = new THREE.MeshStandardMaterial({
-      color: new THREE.Color('#13161b'),
-      metalness: 0.18,
-      roughness: 0.86,
-      bumpMap: steel.bumpMap,
-      bumpScale: 0.015,
+      color: new THREE.Color('#13161c'),
+      normalMap: steel.normalMap,
+      normalScale: new THREE.Vector2(0.45, 0.45),
+      aoMap: steel.aoMap,
+      aoMapIntensity: 0.95,
+      metalness: 0.16,
+      roughness: 0.88,
     })
 
     const darkAnodized = new THREE.MeshStandardMaterial({
-      color: new THREE.Color('#111419'),
-      metalness: 0.84,
-      roughness: 0.38,
-      bumpMap: steel.bumpMap,
-      bumpScale: 0.01,
+      color: new THREE.Color('#12151b'),
+      normalMap: steel.normalMap,
+      normalScale: new THREE.Vector2(0.35, 0.35),
       roughnessMap: steel.roughnessMap,
+      aoMap: steel.aoMap,
+      aoMapIntensity: 0.85,
+      metalness: 0.84,
+      roughness: 0.82,
       side: THREE.DoubleSide,
     })
 
     const gunmetal = new THREE.MeshStandardMaterial({
-      color: new THREE.Color('#272c35'),
-      metalness: 0.88,
-      roughness: 0.32,
-      bumpMap: steel.bumpMap,
-      bumpScale: 0.012,
+      color: new THREE.Color('#272d37'),
+      normalMap: steel.normalMap,
+      normalScale: new THREE.Vector2(0.42, 0.42),
       roughnessMap: steel.roughnessMap,
+      aoMap: steel.aoMap,
+      aoMapIntensity: 0.8,
+      metalness: 0.88,
+      roughness: 0.72,
+    })
+
+    // Translucent Cryo-Polymer / Quartz Subsurface Scattering Material for Manifold Collar & Fittings
+    const cryoSubsurface = new THREE.MeshPhysicalMaterial({
+      color: new THREE.Color('#3a5372'),
+      emissive: new THREE.Color('#274366'),
+      emissiveIntensity: 0.55,
+      metalness: 0.08,
+      roughness: 0.16,
+      transmission: 0.45,
+      thickness: 0.65,
+      ior: 1.46,
+      attenuationColor: new THREE.Color('#8cb5e6'),
+      attenuationDistance: 0.75,
+      sheen: 0.75,
+      sheenRoughness: 0.3,
+      sheenColor: new THREE.Color('#b6d0f2'),
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.08,
     })
 
     const canopyGlass = new THREE.MeshPhysicalMaterial({
@@ -939,48 +628,55 @@ function useHardwareMaterials() {
       roughness: 0.05,
       clearcoat: 1.0,
       clearcoatRoughness: 0.04,
-      iridescence: 0.72,
+      iridescence: 0.74,
       iridescenceIOR: 1.65,
       iridescenceThicknessMinimum: 280,
       iridescenceThicknessMaximum: 440,
-      envMapIntensity: 1.75,
+      envMapIntensity: 1.85,
     })
 
     const siliconDie = new THREE.MeshPhysicalMaterial({
-      color: new THREE.Color('#18212e'),
+      color: new THREE.Color('#182230'),
       metalness: 0.92,
-      roughness: 0.14,
-      iridescence: 0.78,
-      iridescenceIOR: 1.8,
+      roughness: 0.13,
+      iridescence: 0.82,
+      iridescenceIOR: 1.82,
       iridescenceThicknessMinimum: 210,
       iridescenceThicknessMaximum: 560,
+      sheen: 0.35,
+      sheenColor: new THREE.Color('#9abae0'),
     })
 
-    const runwaySurface = new THREE.MeshStandardMaterial({
-      map: runwayTex.map,
-      bumpMap: runwayTex.bumpMap,
-      bumpScale: 0.018,
-      roughnessMap: runwayTex.roughnessMap,
-      metalness: 0.18,
-      roughness: 0.72,
+    const runwayFallback = new THREE.MeshStandardMaterial({
+      map: runway.map,
+      normalMap: runway.normalMap,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughnessMap: runway.roughnessMap,
+      aoMap: runway.aoMap,
+      aoMapIntensity: 0.95,
+      metalness: 0.2,
+      roughness: 0.95,
     })
 
     const terrainGround = new THREE.MeshStandardMaterial({
-      color: new THREE.Color('#07080a'),
+      color: new THREE.Color('#06070a'),
       metalness: 0.08,
       roughness: 0.94,
     })
 
     const hallFloor = new THREE.MeshStandardMaterial({
-      color: new THREE.Color('#080a0e'),
-      metalness: 0.24,
-      roughness: 0.82,
+      color: new THREE.Color('#080a0f'),
+      normalMap: steel.normalMap,
+      normalScale: new THREE.Vector2(0.25, 0.25),
+      roughnessMap: steel.roughnessMap,
+      metalness: 0.28,
+      roughness: 0.78,
     })
 
     return {
       air,
       steel,
-      runwayTex,
+      runway,
       stealthAirframe,
       titanium,
       heatBluedTitanium,
@@ -989,21 +685,16 @@ function useHardwareMaterials() {
       portalConcrete,
       darkAnodized,
       gunmetal,
+      cryoSubsurface,
       canopyGlass,
       siliconDie,
-      runwaySurface,
+      runwayFallback,
       terrainGround,
       hallFloor,
       dispose() {
-        air.map.dispose()
-        air.bumpMap.dispose()
-        air.roughnessMap.dispose()
-        steel.map.dispose()
-        steel.bumpMap.dispose()
-        steel.roughnessMap.dispose()
-        runwayTex.map.dispose()
-        runwayTex.bumpMap.dispose()
-        runwayTex.roughnessMap.dispose()
+        air.dispose()
+        steel.dispose()
+        runway.dispose()
         stealthAirframe.dispose()
         titanium.dispose()
         heatBluedTitanium.dispose()
@@ -1012,9 +703,10 @@ function useHardwareMaterials() {
         portalConcrete.dispose()
         darkAnodized.dispose()
         gunmetal.dispose()
+        cryoSubsurface.dispose()
         canopyGlass.dispose()
         siliconDie.dispose()
-        runwaySurface.dispose()
+        runwayFallback.dispose()
         terrainGround.dispose()
         hallFloor.dispose()
       },
@@ -1023,7 +715,353 @@ function useHardwareMaterials() {
 }
 
 /* ========================================================================== */
-/* ACT I & II: NATURAL AIRFIELD RUNWAY + PHOTOREALISTIC STEALTH JET           */
+/* PROCEDURAL HDRI TWILIGHT AEROSPACE SKY DOME (FBM CIRRUS + RAYLEIGH/MIE)    */
+/* ========================================================================== */
+const HDRI_SKY_VERTEX = /* glsl */ `
+  varying vec3 vWorldDir;
+  void main() {
+    vec4 wp = modelMatrix * vec4(position, 1.0);
+    vWorldDir = normalize(position);
+    gl_Position = projectionMatrix * viewMatrix * wp;
+  }
+`
+
+const HDRI_SKY_FRAGMENT = /* glsl */ `
+  varying vec3 vWorldDir;
+  uniform float uTime;
+
+  float hash(vec2 p) {
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+  }
+  float noise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(
+      mix(hash(i + vec2(0.0, 0.0)), hash(i + vec2(1.0, 0.0)), u.x),
+      mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
+      u.y
+    );
+  }
+  float fbm(vec2 p) {
+    float v = 0.0;
+    float a = 0.5;
+    for (int i = 0; i < 4; i++) {
+      v += a * noise(p);
+      p = p * 2.04 + vec2(17.1, 31.7);
+      a *= 0.5;
+    }
+    return v;
+  }
+
+  void main() {
+    vec3 dir = normalize(vWorldDir);
+    float elev = clamp(dir.y, -0.2, 1.0);
+
+    // Deep aerospace night zenith -> cool steel twilight horizon -> subtle distant amber dusk scatter
+    vec3 zenith = vec3(0.014, 0.017, 0.025);
+    vec3 midSky = vec3(0.032, 0.044, 0.064);
+    vec3 horizonSteel = vec3(0.075, 0.098, 0.135);
+    vec3 duskWarmth = vec3(0.16, 0.095, 0.058);
+
+    float hMask = exp(-max(0.0, elev) * 5.2);
+    vec3 col = mix(zenith, midSky, smoothstep(0.65, 0.05, elev));
+    col = mix(col, horizonSteel, hMask * 0.72);
+
+    // Subtle directional twilight Mie scatter toward forward-right horizon (+X, -Z)
+    vec3 sunDir = normalize(vec3(0.45, 0.06, -0.88));
+    float mie = pow(max(0.0, dot(dir, sunDir)), 8.0);
+    col += duskWarmth * mie * hMask * 0.85;
+
+    // High-altitude faint FBM cirrus cloud band catching twilight horizon light
+    if (elev > 0.01) {
+      vec2 cloudUv = dir.xz / (elev + 0.18) * 0.65 + vec2(uTime * 0.004, -uTime * 0.002);
+      float clouds = smoothstep(0.46, 0.78, fbm(cloudUv));
+      float cloudFade = smoothstep(0.01, 0.14, elev) * smoothstep(0.68, 0.18, elev);
+      col += vec3(0.09, 0.11, 0.15) * clouds * cloudFade * 0.55;
+    }
+
+    // Ground hemisphere blends smoothly into carbon obsidian
+    col = mix(vec3(0.02, 0.023, 0.03), col, smoothstep(-0.08, 0.02, elev));
+    gl_FragColor = vec4(col, 1.0);
+  }
+`
+
+function ProceduralHdriSky({ reducedMotion }) {
+  const skyMat = useMemo(
+    () =>
+      new THREE.ShaderMaterial({
+        vertexShader: HDRI_SKY_VERTEX,
+        fragmentShader: HDRI_SKY_FRAGMENT,
+        uniforms: { uTime: { value: 1.0 } },
+        side: THREE.BackSide,
+        depthWrite: false,
+        fog: false,
+      }),
+    []
+  )
+
+  useEffect(() => () => skyMat.dispose(), [skyMat])
+
+  useFrame((_, delta) => {
+    if (!reducedMotion) {
+      skyMat.uniforms.uTime.value += Math.min(delta, 0.05)
+    }
+  })
+
+  return (
+    <mesh position={[0, 0, -50]} material={skyMat} renderOrder={-1}>
+      <sphereGeometry args={[165, 32, 20]} />
+    </mesh>
+  )
+}
+
+/* ========================================================================== */
+/* VOLUMETRIC LIGHT SHAFTS (FRESNEL-SOFTENED ADDITIVE GOD-RAYS + FBM DUST)    */
+/* ========================================================================== */
+const VOLUMETRIC_VERTEX = /* glsl */ `
+  varying vec2 vUv;
+  varying vec3 vNormal;
+  varying vec3 vViewDir;
+  void main() {
+    vUv = uv;
+    vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+    vNormal = normalize(normalMatrix * normal);
+    vViewDir = normalize(-mvPos.xyz);
+    gl_Position = projectionMatrix * mvPos;
+  }
+`
+
+const VOLUMETRIC_FRAGMENT = /* glsl */ `
+  varying vec2 vUv;
+  varying vec3 vNormal;
+  varying vec3 vViewDir;
+  uniform vec3 uColor;
+  uniform float uIntensity;
+  uniform float uTime;
+
+  void main() {
+    // Soft Fresnel edge attenuation eliminates any sharp geometric cone silhouettes!
+    float ndv = abs(dot(normalize(vNormal), normalize(vViewDir)));
+    float softEdge = pow(ndv, 2.2);
+    // Smooth exponential falloff from fixture top (vUv.y = 1) down to floor (vUv.y = 0)
+    float vertical = smoothstep(0.0, 0.72, vUv.y) * smoothstep(1.0, 0.88, vUv.y);
+    // Subtle drifting atmospheric dust curtains inside the volumetric beam
+    float dust = 0.82 + 0.18 * sin(vUv.x * 18.0 + uTime * 0.45) * cos(vUv.y * 9.0 - uTime * 0.3);
+
+    float alpha = softEdge * vertical * dust * uIntensity;
+    gl_FragColor = vec4(uColor * alpha, alpha);
+  }
+`
+
+function VolumetricLightBeams({ pipelineCurve, reducedMotion, isMobile }) {
+  const { tunnelBeams, vaultBeams, coneGeo, wideConeGeo, tunnelMat, vaultMat } = useMemo(() => {
+    const coneGeo = new THREE.CylinderGeometry(0.45, 2.8, 7.2, 24, 1, true)
+    const wideConeGeo = new THREE.CylinderGeometry(1.4, 5.4, 12.2, 28, 1, true)
+
+    const tunnelMat = new THREE.ShaderMaterial({
+      vertexShader: VOLUMETRIC_VERTEX,
+      fragmentShader: VOLUMETRIC_FRAGMENT,
+      uniforms: {
+        uColor: { value: new THREE.Color('#c2d0e2') },
+        uIntensity: { value: 0.085 },
+        uTime: { value: 1.0 },
+      },
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+    })
+
+    const vaultMat = new THREE.ShaderMaterial({
+      vertexShader: VOLUMETRIC_VERTEX,
+      fragmentShader: VOLUMETRIC_FRAGMENT,
+      uniforms: {
+        uColor: { value: new THREE.Color('#9abae0') },
+        uIntensity: { value: 0.09 },
+        uTime: { value: 1.0 },
+      },
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+    })
+
+    const pos = new THREE.Vector3()
+    const tan = new THREE.Vector3()
+    const right = new THREE.Vector3()
+    const up = new THREE.Vector3()
+
+    // Select 5 key overhead tunnel fixtures for subtle volumetric light shafts
+    const tunnelTs = [0.06, 0.28, 0.52, 0.74, 0.92]
+    const tunnelBeams = tunnelTs.map((t) => {
+      getLevelFrame(pipelineCurve, t, pos, tan, right, up)
+      return [pos.x, pos.y + 1.45, pos.z]
+    })
+
+    // 3 cathedral-like volumetric light shafts descending onto the Data Center 7-GPU cluster
+    const vaultBeams = [
+      [0.0, 4.1, -114.2],
+      [-4.2, 4.1, -119.5],
+      [4.2, 4.1, -119.5],
+    ]
+
+    return { tunnelBeams, vaultBeams, coneGeo, wideConeGeo, tunnelMat, vaultMat }
+  }, [pipelineCurve])
+
+  useEffect(() => {
+    return () => {
+      coneGeo.dispose()
+      wideConeGeo.dispose()
+      tunnelMat.dispose()
+      vaultMat.dispose()
+    }
+  }, [coneGeo, wideConeGeo, tunnelMat, vaultMat])
+
+  useFrame((_, delta) => {
+    if (!reducedMotion) {
+      const dt = Math.min(delta, 0.05)
+      tunnelMat.uniforms.uTime.value += dt
+      vaultMat.uniforms.uTime.value += dt
+    }
+  })
+
+  if (isMobile) return null
+
+  return (
+    <group>
+      {tunnelBeams.map((p, i) => (
+        <mesh key={`tb-${i}`} position={p} geometry={coneGeo} material={tunnelMat} />
+      ))}
+      {vaultBeams.map((p, i) => (
+        <mesh key={`vb-${i}`} position={p} geometry={wideConeGeo} material={vaultMat} />
+      ))}
+    </group>
+  )
+}
+
+/* ========================================================================== */
+/* PHYSICAL PARTICLES: HANGAR DUST + JET SPRAY MIST + DATA CENTER MOTES       */
+/* ========================================================================== */
+function AtmosphericParticles({ jetWorldPosRef, storyRef, reducedMotion, isMobile }) {
+  const dustRef = useRef(null)
+  const sprayRef = useRef(null)
+  const elapsedRef = useRef(1.4)
+
+  const dustCount = isMobile ? 45 : 110
+  const sprayCount = isMobile ? 28 : 68
+
+  const dustData = useMemo(() => {
+    const arr = []
+    for (let i = 0; i < dustCount; i++) {
+      const inVault = i >= dustCount * 0.45
+      arr.push({
+        x: inVault
+          ? (((i * 73) % 100) / 100 - 0.5) * 20
+          : -4 + (((i * 61) % 100) / 100) * 28,
+        y: inVault
+          ? -1.4 + (((i * 47) % 100) / 100) * 8.5
+          : -1.6 + (((i * 37) % 100) / 100) * 6.5,
+        z: inVault
+          ? -106 - (((i * 89) % 100) / 100) * 24
+          : 4 - (((i * 83) % 100) / 100) * 42,
+        phase: (i * 0.37) % (Math.PI * 2),
+        speed: 0.22 + ((i * 19) % 100) / 280,
+        size: 0.022 + ((i * 29) % 100) / 3400,
+      })
+    }
+    return arr
+  }, [dustCount])
+
+  const sprayData = useMemo(() => {
+    return Array.from({ length: sprayCount }, (_, i) => ({
+      offsetX: (((i * 53) % 100) / 100 - 0.5) * 3.8,
+      offsetY: -0.35 - (((i * 41) % 100) / 100) * 1.15,
+      phase: (i * 0.147) % 1,
+      speed: 0.85 + ((i * 23) % 100) / 120,
+    }))
+  }, [sprayCount])
+
+  const dummy = useMemo(() => new THREE.Object3D(), [])
+
+  useFrame((_, delta) => {
+    const dt = Math.min(delta, 0.05)
+    if (!reducedMotion) {
+      elapsedRef.current += dt
+    }
+    const t = elapsedRef.current
+
+    if (dustRef.current) {
+      for (let i = 0; i < dustCount; i++) {
+        const d = dustData[i]
+        dummy.position.set(
+          d.x + Math.sin(t * d.speed + d.phase) * 0.35,
+          d.y + Math.cos(t * d.speed * 0.8 + d.phase) * 0.25,
+          d.z
+        )
+        dummy.scale.setScalar(d.size)
+        dummy.updateMatrix()
+        dustRef.current.setMatrixAt(i, dummy.matrix)
+      }
+      dustRef.current.instanceMatrix.needsUpdate = true
+    }
+
+    // Subtle aerodynamic water-mist spray kicked up behind the jet while skimming through the pipeline!
+    if (sprayRef.current) {
+      const p = storyRef.current.progress
+      const inTunnel = p > 0.2 && p < 0.54
+      sprayRef.current.visible = inTunnel
+      if (inTunnel) {
+        const jp = jetWorldPosRef.current
+        for (let i = 0; i < sprayCount; i++) {
+          const s = sprayData[i]
+          const life = (s.phase + t * s.speed) % 1
+          dummy.position.set(
+            jp.x + s.offsetX * (0.45 + life * 1.4),
+            jp.y + s.offsetY + Math.sin(life * Math.PI) * 0.45,
+            jp.z + 2.2 + life * 7.5
+          )
+          const sc = Math.sin(life * Math.PI) * 0.045
+          dummy.scale.set(sc, sc, sc * 3.8)
+          dummy.updateMatrix()
+          sprayRef.current.setMatrixAt(i, dummy.matrix)
+        }
+        sprayRef.current.instanceMatrix.needsUpdate = true
+      }
+    }
+  })
+
+  return (
+    <group>
+      {/* Ambient Hangar & Data Center Atmospheric Dust Motes */}
+      <instancedMesh ref={dustRef} args={[null, null, dustCount]}>
+        <sphereGeometry args={[1, 6, 6]} />
+        <meshBasicMaterial
+          color="#b8cadf"
+          transparent
+          opacity={0.32}
+          blending={THREE.AdditiveBlending}
+          depthWrite={false}
+        />
+      </instancedMesh>
+
+      {/* Aerodynamic Pipeline Water-Spray Mist Wake */}
+      <instancedMesh ref={sprayRef} args={[null, null, sprayCount]}>
+        <sphereGeometry args={[1, 6, 6]} />
+        <meshBasicMaterial
+          color="#d0dce8"
+          transparent
+          opacity={0.28}
+          blending={THREE.AdditiveBlending}
+          depthWrite={false}
+        />
+      </instancedMesh>
+    </group>
+  )
+}
+
+/* ========================================================================== */
+/* ACT I & II: PLANAR-REFLECTIVE RUNWAY + SOFT-SHADOWED STEALTH JET           */
 /* ========================================================================== */
 const SHOCK_VERTEX = /* glsl */ `
   varying vec2 vUv;
@@ -1085,6 +1123,7 @@ function SupersonicJetFlight({
   const vaporLeftRef = useRef(null)
   const vaporRightRef = useRef(null)
   const afterburnerLightRef = useRef(null)
+  const sparksRef = useRef(null)
   const elapsedRef = useRef(1.4)
 
   const geometries = useMemo(() => {
@@ -1159,9 +1198,9 @@ function SupersonicJetFlight({
     vaporGeo.rotateX(-Math.PI / 2)
     vaporGeo.translate(0, 0, 3.1)
 
-    // CNC-chamfered titanium nozzle turkey-feather petals (eliminates boxy edges close-up!)
     const outerPetalGeo = createChamferedBoxGeo(0.175, 0.04, 0.8, 0.01)
     const innerPetalGeo = createChamferedBoxGeo(0.14, 0.024, 0.62, 0.006)
+    const runwayPlaneGeo = ensureUv2(new THREE.PlaneGeometry(17.5, 48))
 
     return {
       airframe,
@@ -1176,6 +1215,7 @@ function SupersonicJetFlight({
       vaporGeo,
       outerPetalGeo,
       innerPetalGeo,
+      runwayPlaneGeo,
     }
   }, [])
 
@@ -1230,7 +1270,19 @@ function SupersonicJetFlight({
     [petalCount]
   )
 
-  // Low-profile recessed runway edge light fixtures (real small airfield ground lights, NOT huge neon bars!)
+  const sparkCount = isMobile ? 16 : 36
+  const sparkMeta = useMemo(
+    () =>
+      Array.from({ length: sparkCount }, (_, i) => ({
+        angle: (i / sparkCount) * Math.PI * 2 + (i % 5) * 0.4,
+        radius: 0.06 + ((i * 37) % 100) / 420,
+        phase: (i * 0.173) % 1,
+        speed: 1.15 + ((i * 29) % 100) / 100,
+      })),
+    [sparkCount]
+  )
+  const sparkDummy = useMemo(() => new THREE.Object3D(), [])
+
   const runwayAngle = -Math.atan2(18.5 - 1.1, 34 + 0.6)
   const edgeLightRef = useRef(null)
   const edgeLightCount = 36
@@ -1274,9 +1326,6 @@ function SupersonicJetFlight({
   useFrame((_, delta) => {
     const dt = Math.min(delta, 0.05)
     const p = storyRef.current.progress
-    // Drive jet smoothly from the SAME C1 monotonic arc-length parameter u(p) as the camera,
-    // keeping the jet gracefully ~12-16 units ahead through the entire steel pipeline before
-    // climbing smoothly upward out of the vault exhaust bay right as the GPU hall opens!
     const splineU = mapScrollToSplineU(p)
     const flightU = THREE.MathUtils.clamp(splineU / 0.86, 0, 1)
 
@@ -1318,6 +1367,22 @@ function SupersonicJetFlight({
       jetGroupRef.current.visible = flightU < 0.995
     }
 
+    // Subtle supersonic afterburner embers
+    if (sparksRef.current && jetGroupRef.current?.visible) {
+      const t = elapsedRef.current
+      for (let i = 0; i < sparkCount; i++) {
+        const s = sparkMeta[i]
+        const cyc = (s.phase + t * s.speed) % 1
+        const r = s.radius * (1 - cyc * 0.55)
+        sparkDummy.position.set(Math.cos(s.angle) * r, Math.sin(s.angle) * r, 2.75 + cyc * 3.8)
+        const sc = (1 - cyc) * 0.013
+        sparkDummy.scale.set(sc, sc, sc * 8.5)
+        sparkDummy.updateMatrix()
+        sparksRef.current.setMatrixAt(i, sparkDummy.matrix)
+      }
+      sparksRef.current.instanceMatrix.needsUpdate = true
+    }
+
     const vaporOpacity =
       THREE.MathUtils.smoothstep(p, 0.1, 0.22) *
       (1 - THREE.MathUtils.smoothstep(p, 0.45, 0.54)) *
@@ -1329,62 +1394,87 @@ function SupersonicJetFlight({
 
   return (
     <group>
-      {/* Expansive Seamless Dark Airfield Ground fading naturally into horizon fog (NO floating slab edge!) */}
+      {/* Expansive Seamless Dark Airfield Terrain Ground */}
       <mesh
         position={[10, -2.26, -24]}
         rotation={[-Math.PI / 2, 0, 0]}
         material={materials.terrainGround}
+        receiveShadow
       >
         <planeGeometry args={[260, 220]} />
       </mesh>
 
-      {/* Weathered Asphalt & Concrete Runway Flush with Ground leading smoothly into the Steel Portal */}
+      {/* Damp Weathered Asphalt Runway with REAL Planar Reflections (Desktop) + Soft Shadows */}
       <group position={[8.6, -2.23, -13.2]} rotation={[0, runwayAngle, 0]}>
-        <mesh rotation={[-Math.PI / 2, 0, 0]} material={materials.runwaySurface}>
-          <planeGeometry args={[17.5, 48]} />
+        <mesh
+          geometry={geometries.runwayPlaneGeo}
+          rotation={[-Math.PI / 2, 0, 0]}
+          receiveShadow
+        >
+          {!isMobile ? (
+            <MeshReflectorMaterial
+              map={materials.runway.map}
+              normalMap={materials.runway.normalMap}
+              normalScale={[0.75, 0.75]}
+              roughnessMap={materials.runway.roughnessMap}
+              aoMap={materials.runway.aoMap}
+              aoMapIntensity={0.9}
+              mirror={0.48}
+              blur={[320, 96]}
+              resolution={512}
+              mixBlur={0.84}
+              mixStrength={1.6}
+              mixContrast={1.08}
+              depthScale={0.55}
+              minDepthThreshold={0.4}
+              maxDepthThreshold={1.35}
+              metalness={0.22}
+              roughness={0.92}
+              color="#c8ced8"
+            />
+          ) : (
+            <primitive object={materials.runwayFallback} attach="material" />
+          )}
         </mesh>
 
-        {/* Subtle Recessed Airfield Edge Fixtures */}
         <instancedMesh ref={edgeLightRef} args={[null, null, edgeLightCount]}>
           <boxGeometry args={[1, 1, 1]} />
-          <meshBasicMaterial color={[1.05, 0.92, 0.72]} toneMapped={false} />
+          <meshBasicMaterial color={[1.08, 0.92, 0.72]} toneMapped={false} />
         </instancedMesh>
       </group>
 
       {/* ================================================================= */}
-      {/* PHOTOREALISTIC LOFTED STEALTH SUPERSONIC AIRCRAFT                 */}
+      {/* PHOTOREALISTIC LOFTED STEALTH AIRCRAFT (CASTS SOFT SHADOWS)       */}
       {/* ================================================================= */}
       <group ref={jetGroupRef} position={[1.1, -0.85, 0.6]}>
-        <mesh geometry={geometries.airframe} material={materials.stealthAirframe} />
+        <mesh geometry={geometries.airframe} material={materials.stealthAirframe} castShadow receiveShadow />
 
-        {/* Recessed Dark Air Intake Ducts under Forward Chines */}
-        <mesh position={[0.78, -0.09, -1.6]} rotation={[0, -0.18, 0]} material={materials.darkAnodized}>
+        <mesh position={[0.78, -0.09, -1.6]} rotation={[0, -0.18, 0]} material={materials.darkAnodized} castShadow>
           <boxGeometry args={[0.38, 0.2, 0.9]} />
         </mesh>
-        <mesh position={[-0.78, -0.09, -1.6]} rotation={[0, 0.18, 0]} material={materials.darkAnodized}>
+        <mesh position={[-0.78, -0.09, -1.6]} rotation={[0, 0.18, 0]} material={materials.darkAnodized} castShadow>
           <boxGeometry args={[0.38, 0.2, 0.9]} />
         </mesh>
 
-        {/* Flush Smoked Gold-Graphite Stealth Canopy (high-res 48x32) */}
         <mesh
           position={[0, 0.36, -2.15]}
           scale={[0.34, 0.22, 1.48]}
           material={materials.canopyGlass}
+          castShadow
         >
           <sphereGeometry args={[1, 48, 32]} />
         </mesh>
 
-        {/* Tapered Diamond-Airfoil Stealth Main Wings, Stabilators & Canted Fins */}
-        <mesh geometry={geometries.rightWing} material={materials.stealthAirframe} />
-        <mesh geometry={geometries.leftWing} material={materials.stealthAirframe} />
-        <mesh geometry={geometries.rightTail} material={materials.stealthAirframe} />
-        <mesh geometry={geometries.leftTail} material={materials.stealthAirframe} />
-        <mesh geometry={geometries.rightFin} material={materials.stealthAirframe} />
-        <mesh geometry={geometries.leftFin} material={materials.stealthAirframe} />
+        <mesh geometry={geometries.rightWing} material={materials.stealthAirframe} castShadow receiveShadow />
+        <mesh geometry={geometries.leftWing} material={materials.stealthAirframe} castShadow receiveShadow />
+        <mesh geometry={geometries.rightTail} material={materials.stealthAirframe} castShadow receiveShadow />
+        <mesh geometry={geometries.leftTail} material={materials.stealthAirframe} castShadow receiveShadow />
+        <mesh geometry={geometries.rightFin} material={materials.stealthAirframe} castShadow receiveShadow />
+        <mesh geometry={geometries.leftFin} material={materials.stealthAirframe} castShadow receiveShadow />
 
-        {/* Deep Hollow Titanium CD Afterburner Nozzle (high-res 48-seg shroud + chamfered petals) */}
+        {/* Deep Hollow Titanium CD Afterburner Nozzle */}
         <group position={[0, 0, 2.38]}>
-          <mesh rotation={[Math.PI / 2, 0, 0]} material={materials.titanium}>
+          <mesh rotation={[Math.PI / 2, 0, 0]} material={materials.titanium} castShadow>
             <cylinderGeometry args={[0.63, 0.66, 0.42, 48, 1, true]} />
           </mesh>
           <mesh position={[0, 0, -0.12]} rotation={[Math.PI / 2, 0, 0]} material={materials.darkAnodized}>
@@ -1395,11 +1485,11 @@ function SupersonicJetFlight({
           </mesh>
           <mesh position={[0, 0, -0.22]}>
             <torusGeometry args={[0.34, 0.022, 12, 36]} />
-            <meshBasicMaterial color={[1.45, 0.62, 0.12]} toneMapped={false} />
+            <meshBasicMaterial color={[1.48, 0.64, 0.14]} toneMapped={false} />
           </mesh>
           <mesh position={[0, 0, -0.38]}>
             <torusGeometry args={[0.2, 0.018, 12, 32]} />
-            <meshBasicMaterial color={[1.65, 0.85, 0.25]} toneMapped={false} />
+            <meshBasicMaterial color={[1.68, 0.88, 0.28]} toneMapped={false} />
           </mesh>
 
           {petals.map((petal, idx) => (
@@ -1409,6 +1499,7 @@ function SupersonicJetFlight({
                 position={[0, 0.56, 0.44]}
                 rotation={[-0.14, 0, 0]}
                 material={materials.heatBluedTitanium}
+                castShadow
               />
               <mesh
                 geometry={geometries.innerPetalGeo}
@@ -1439,6 +1530,19 @@ function SupersonicJetFlight({
           />
         </group>
 
+        {/* Fine Mach Afterburner Embers */}
+        <instancedMesh ref={sparksRef} args={[null, null, sparkCount]}>
+          <boxGeometry args={[1, 1, 1]} />
+          <meshBasicMaterial
+            color={[1.6, 0.88, 0.28]}
+            transparent
+            opacity={0.55}
+            blending={THREE.AdditiveBlending}
+            depthWrite={false}
+            toneMapped={false}
+          />
+        </instancedMesh>
+
         <pointLight
           position={[-3.2, 3.2, -1.8]}
           color="#D8E0EC"
@@ -1465,11 +1569,12 @@ function SupersonicJetFlight({
 }
 
 /* ========================================================================== */
-/* ACT II: GROUNDED PORTAL + ENCLOSED STEEL PIPELINE + WATERTIGHT REAL WATER  */
+/* ACT II: ENCLOSED STEEL PIPELINE + WATERTIGHT WATER WITH SUBSURFACE SCATTER */
 /* ========================================================================== */
 const REAL_WATER_VERTEX = /* glsl */ `
   varying vec2 vUv;
   varying vec3 vWorldPos;
+  varying float vWaveElev;
   uniform float uTime;
 
   void main() {
@@ -1481,7 +1586,9 @@ const REAL_WATER_VERTEX = /* glsl */ `
     float w2 = sin(axial * 1.48 - uTime * 8.8 + lat * 1.25) * 0.036;
     float w3 = cos(axial * 2.95 - uTime * 12.4 - lat * 2.1) * 0.015;
     float dampEdge = smoothstep(5.1, 1.4, abs(lat));
-    pos += normal * ((w1 + w2 + w3) * dampEdge);
+    float elev = (w1 + w2 + w3) * dampEdge;
+    vWaveElev = elev;
+    pos += normal * elev;
 
     vec4 wp = modelMatrix * vec4(pos, 1.0);
     vWorldPos = wp.xyz;
@@ -1492,10 +1599,10 @@ const REAL_WATER_VERTEX = /* glsl */ `
 const REAL_WATER_FRAGMENT = /* glsl */ `
   varying vec2 vUv;
   varying vec3 vWorldPos;
+  varying float vWaveElev;
   uniform float uTime;
   uniform vec3 uJetPos;
 
-  // Multi-directional rotated organic wave ripples (zero grid dots)
   float ripple(vec2 p, float t) {
     float h = 0.0;
     vec2 q = p + vec2(sin(p.y * 0.42 - t * 2.2) * 0.6, cos(p.x * 0.52 + t * 1.4) * 0.42);
@@ -1520,17 +1627,20 @@ const REAL_WATER_FRAGMENT = /* glsl */ `
     float ndv = max(0.0, dot(N, V));
     float fresnel = 0.04 + 0.96 * pow(1.0 - ndv, 4.2);
 
-    // Deep dark obsidian-slate industrial water body
     vec3 deepWater = vec3(0.011, 0.017, 0.025);
-    vec3 steelSkyReflect = vec3(0.11, 0.145, 0.2);
+    vec3 steelSkyReflect = vec3(0.11, 0.148, 0.205);
 
     vec3 L_overhead = normalize(vec3(0.0, 1.0, -0.35));
     vec3 H_overhead = normalize(L_overhead + V);
-    float specOverhead = pow(max(0.0, dot(N, H_overhead)), 104.0);
-
+    float specOverhead = pow(max(0.0, dot(N, H_overhead)), 108.0);
     float ceilingPool = 0.45 + 0.55 * pow(max(0.0, sin(vUv.y * 38.0)), 4.0);
 
-    // Physical jet combustion amber reflection + subtle aerodynamic wake shimmer underneath the jet
+    // Physical Subsurface Scattering (SSS) through elevated translucent wave crests!
+    float crestThinness = clamp(vWaveElev * 7.5 + h0 * 0.42 + 0.35, 0.0, 1.0);
+    float backScatter = pow(max(0.0, dot(V, normalize(-L_overhead + N * 0.45))), 2.6);
+    vec3 cryoSss = vec3(0.14, 0.32, 0.48) * pow(crestThinness, 2.2) * (0.28 + backScatter * 0.85) * ceilingPool;
+
+    // Dynamic jet afterburner reflection + warm thermal subsurface scatter through water crests!
     vec3 toJet = uJetPos - vWorldPos;
     float jetDist = length(toJet);
     vec3 L_jet = toJet / max(jetDist, 0.001);
@@ -1538,17 +1648,17 @@ const REAL_WATER_FRAGMENT = /* glsl */ `
     float jetAtten = 1.0 / (1.0 + jetDist * jetDist * 0.024);
     float specJet = pow(max(0.0, dot(N, H_jet)), 48.0) * jetAtten;
     float diffJet = max(0.0, dot(N, L_jet)) * jetAtten * 0.22;
+    vec3 warmSss = vec3(0.85, 0.34, 0.09) * pow(crestThinness, 2.0) * jetAtten * 0.55;
 
-    // Subtle cryo-steel reflection boost as the water funnels into the Data Center manifold hub (vUv.y > 0.8)
     float vaultZone = smoothstep(0.78, 0.96, vUv.y);
-    vec3 cryoReflect = vec3(0.32, 0.5, 0.72) * vaultZone * (0.28 + specOverhead * 0.85);
+    vec3 cryoReflect = vec3(0.32, 0.5, 0.74) * vaultZone * (0.3 + specOverhead * 0.85);
 
     vec3 col = mix(deepWater, steelSkyReflect, fresnel * 0.78);
+    col += cryoSss + warmSss;
     col += vec3(0.68, 0.77, 0.88) * specOverhead * (0.62 + 0.58 * ceilingPool);
     col += cryoReflect;
     col += vec3(1.15, 0.56, 0.16) * (specJet * 1.3 + diffJet);
 
-    // Natural dark wet meniscus shadow where the water meets the curved steel walls & intake sill
     float wallAO = smoothstep(0.04, 0.18, vUv.x) * smoothstep(0.96, 0.82, vUv.x);
     float sillAO = smoothstep(0.0, 0.045, vUv.y);
     col *= (0.28 + 0.72 * wallAO) * (0.35 + 0.65 * sillAO);
@@ -1584,7 +1694,6 @@ function PipelineTunnelActII({
     return { pos, quat }
   }, [pipelineCurve])
 
-  // Grounded concrete bulkhead portal wall with clean circular cutout anchoring the steel intake into the earth
   const portalWallGeo = useMemo(() => {
     const wall = new THREE.Shape()
     wall.moveTo(-26, -3.2)
@@ -1605,7 +1714,7 @@ function PipelineTunnelActII({
       bevelSegments: 2,
     })
     g.translate(0, 0, -2.6)
-    return g
+    return ensureUv2(g)
   }, [])
 
   const curvedGeos = useMemo(() => {
@@ -1619,13 +1728,12 @@ function PipelineTunnelActII({
       new THREE.Vector2(6.15, -1.1),
       new THREE.Vector2(5.72, 0.0),
     ]
-    const intakeBell = new THREE.LatheGeometry(bellPts, 64)
+    const intakeBell = ensureUv2(new THREE.LatheGeometry(bellPts, 64))
     intakeBell.rotateX(-Math.PI / 2)
 
     const segs = isMobile ? 48 : 96
     const fullSteelHull = buildCurvedTunnelShell(pipelineCurve, segs, isMobile ? 36 : 56, 5.35)
 
-    // Full wall-to-wall watertight water channel (high-res smooth mesh)
     const waterRibbon = buildWatertightChannelSurface(
       pipelineCurve,
       isMobile ? 72 : 160,
@@ -1642,7 +1750,7 @@ function PipelineTunnelActII({
     ]
     const beams = beamOffsets.map(([rx, ry]) => {
       const c = createOffsetCurve(pipelineCurve, rx, ry, 36)
-      return new THREE.TubeGeometry(c, isMobile ? 40 : 76, 0.16, 10, false)
+      return ensureUv2(new THREE.TubeGeometry(c, isMobile ? 40 : 76, 0.16, 10, false))
     })
 
     return { intakeBell, fullSteelHull, waterRibbon, beams }
@@ -1737,13 +1845,11 @@ function PipelineTunnelActII({
 
   return (
     <group>
-      {/* Grounded Reinforced Concrete & Steel Portal Facility Wall anchoring the Pipeline Intake */}
       <group position={intakeTransform.pos} quaternion={intakeTransform.quat}>
-        <mesh geometry={portalWallGeo} material={materials.portalConcrete} />
-        <mesh geometry={curvedGeos.intakeBell} material={materials.brushedSteel} />
+        <mesh geometry={portalWallGeo} material={materials.portalConcrete} receiveShadow castShadow />
+        <mesh geometry={curvedGeos.intakeBell} material={materials.brushedSteel} castShadow receiveShadow />
 
-        {/* Flush Steel Portal Drain Apron — level with runway tarmac so there is ZERO raised step bar */}
-        <mesh position={[0, -2.52, 0.35]} material={materials.darkAnodized}>
+        <mesh position={[0, -2.52, 0.35]} material={materials.darkAnodized} receiveShadow>
           <boxGeometry args={[10.8, 0.36, 1.4]} />
         </mesh>
 
@@ -1756,7 +1862,7 @@ function PipelineTunnelActII({
         </instancedMesh>
 
         <mesh position={[0, 0, 0.85]}>
-          <torusGeometry args={[5.44, 0.032, 10, 64]} />
+          <torusGeometry args={[5.44, 0.032, 12, 64]} />
           <meshBasicMaterial color={[0.78, 0.88, 1.05]} toneMapped={false} />
         </mesh>
 
@@ -1769,8 +1875,7 @@ function PipelineTunnelActII({
         />
       </group>
 
-      {/* Fully Enclosed 360° Heavy-Gauge Welded Brushed Steel Conduit */}
-      <mesh geometry={curvedGeos.fullSteelHull} material={materials.pipelineWall} />
+      <mesh geometry={curvedGeos.fullSteelHull} material={materials.pipelineWall} receiveShadow />
 
       {curvedGeos.beams.map((geo, i) => (
         <mesh key={i} geometry={geo} material={materials.gunmetal} />
@@ -1793,7 +1898,6 @@ function PipelineTunnelActII({
       <pointLight position={[15.0, 3.6, -72]} color="#CFD9E6" intensity={16} distance={28} decay={2} />
       <pointLight position={[3.5, 3.6, -92]} color="#CFD9E6" intensity={14} distance={26} decay={2} />
 
-      {/* Wall-to-Wall Watertight Dark Mirror Turbulent Flowing Water */}
       <mesh geometry={curvedGeos.waterRibbon} material={waterMat} />
     </group>
   )
@@ -1825,7 +1929,7 @@ const FIBER_FRAGMENT = /* glsl */ `
 
     float pulse = max(pulse1, pulse2);
     vec3 jacket = vec3(0.05, 0.06, 0.08);
-    vec3 activeOptical = vec3(0.66, 0.84, 1.18);
+    vec3 activeOptical = vec3(0.68, 0.86, 1.22);
     vec3 quietOptical = vec3(0.26, 0.38, 0.54);
 
     vec3 pulseColor = mix(quietOptical, activeOptical, uActive);
@@ -1905,20 +2009,17 @@ function GpuModule({
         onSelectNode(index)
       }}
     >
-      {/* CNC-Chamfered Anodized Baseplate & Brushed Aluminum Shroud Rails */}
-      <mesh geometry={gpuGeos.base} position={[0, 0, 0]} material={materials.darkAnodized} />
-      <mesh geometry={gpuGeos.rail} position={[-1.08, 0.18, 0]} material={materials.brushedSteel} />
-      <mesh geometry={gpuGeos.rail} position={[1.08, 0.18, 0]} material={materials.brushedSteel} />
-      <mesh geometry={gpuGeos.rearBar} position={[0, 0.18, -1.28]} material={materials.gunmetal} />
+      <mesh geometry={gpuGeos.base} position={[0, 0, 0]} material={materials.darkAnodized} castShadow receiveShadow />
+      <mesh geometry={gpuGeos.rail} position={[-1.08, 0.18, 0]} material={materials.brushedSteel} castShadow receiveShadow />
+      <mesh geometry={gpuGeos.rail} position={[1.08, 0.18, 0]} material={materials.brushedSteel} castShadow receiveShadow />
+      <mesh geometry={gpuGeos.rearBar} position={[0, 0.18, -1.28]} material={materials.gunmetal} castShadow />
 
-      {/* Precision Anodized Heatsink Cooling Fin Array */}
       {finPositions.map((fx, i) => (
-        <mesh key={i} geometry={gpuGeos.fin} position={[fx, 0.24, -0.78]} material={materials.gunmetal} />
+        <mesh key={i} geometry={gpuGeos.fin} position={[fx, 0.24, -0.78]} material={materials.gunmetal} castShadow />
       ))}
 
-      {/* Interposer Substrate + Chamfered Iridescent AI GPU Silicon Die */}
-      <mesh geometry={gpuGeos.interposer} position={[0, 0.14, 0.35]} material={materials.darkAnodized} />
-      <mesh geometry={gpuGeos.die} position={[0, 0.19, 0.35]} material={materials.siliconDie} />
+      <mesh geometry={gpuGeos.interposer} position={[0, 0.14, 0.35]} material={materials.darkAnodized} receiveShadow />
+      <mesh geometry={gpuGeos.die} position={[0, 0.19, 0.35]} material={materials.siliconDie} castShadow />
       <mesh position={[0, 0.185, -0.1]} material={materials.titanium}>
         <boxGeometry args={[0.84, 0.035, 0.05]} />
       </mesh>
@@ -1926,25 +2027,23 @@ function GpuModule({
         <boxGeometry args={[0.84, 0.035, 0.05]} />
       </mesh>
 
-      {/* 4 Flanking Beveled HBM3e Memory Stack Chiplets */}
       {[
         [-0.54, 0.185, 0.12],
         [-0.54, 0.185, 0.58],
         [0.54, 0.185, 0.12],
         [0.54, 0.185, 0.58],
       ].map(([hx, hy, hz], i) => (
-        <mesh key={i} geometry={gpuGeos.hbm} position={[hx, hy, hz]} material={materials.titanium} />
+        <mesh key={i} geometry={gpuGeos.hbm} position={[hx, hy, hz]} material={materials.titanium} castShadow />
       ))}
 
-      {/* Dual Stainless Liquid-Cooling Quick-Disconnect Manifold Ports */}
-      <mesh position={[-0.65, 0.25, -1.36]} rotation={[Math.PI / 2, 0, 0]} material={materials.titanium}>
-        <cylinderGeometry args={[0.08, 0.08, 0.28, 20]} />
+      {/* Translucent Subsurface-Scattering Cryo Quick-Disconnect Fittings */}
+      <mesh position={[-0.65, 0.25, -1.36]} rotation={[Math.PI / 2, 0, 0]} material={materials.cryoSubsurface}>
+        <cylinderGeometry args={[0.085, 0.085, 0.28, 20]} />
       </mesh>
-      <mesh position={[0.65, 0.25, -1.36]} rotation={[Math.PI / 2, 0, 0]} material={materials.titanium}>
-        <cylinderGeometry args={[0.08, 0.08, 0.28, 20]} />
+      <mesh position={[0.65, 0.25, -1.36]} rotation={[Math.PI / 2, 0, 0]} material={materials.cryoSubsurface}>
+        <cylinderGeometry args={[0.085, 0.085, 0.28, 20]} />
       </mesh>
 
-      {/* Front QSFP-DD InfiniBand Optical Status Bar */}
       <mesh position={[0, 0.17, 1.36]}>
         <boxGeometry args={[1.65, 0.048, 0.05]} />
         <meshBasicMaterial
@@ -1967,7 +2066,6 @@ function GpuFabricActIII({
 }) {
   const activeFocusLightRef = useRef(null)
 
-  // Shared CNC-chamfered geometries reused across all 7 GPU modules (zero draw overhead)
   const gpuGeos = useMemo(
     () => ({
       base: createChamferedBoxGeo(2.35, 0.22, 2.75, 0.032),
@@ -2023,7 +2121,7 @@ function GpuFabricActIII({
       const mid = hub.clone().lerp(target, 0.5)
       mid.y += 0.32
       const curve = new THREE.CatmullRomCurve3([hub, mid, target])
-      return new THREE.TubeGeometry(curve, 18, 0.058, 8, false)
+      return new THREE.TubeGeometry(curve, 22, 0.058, 10, false)
     })
   }, [])
 
@@ -2093,37 +2191,32 @@ function GpuFabricActIII({
 
   return (
     <group>
-      {/* Hyperscale Data Center Vault Floor & Architectural Framing Columns */}
+      {/* Hyperscale Data Center Vault Floor (receives soft shadows from GPU blades) */}
       <mesh
         position={[0, -2.05, -118]}
         rotation={[-Math.PI / 2, 0, 0]}
         material={materials.hallFloor}
+        receiveShadow
       >
         <planeGeometry args={[76, 68]} />
       </mesh>
 
-      {/* Architectural Expanding Vault Portal Ribs bridging the flared steel tunnel seamlessly into the Compute Hall */}
       {[
         { z: -102.5, r: 8.6, y: 1.8 },
         { z: -106.5, r: 10.2, y: 2.3 },
         { z: -111.5, r: 11.8, y: 2.8 },
       ].map((arch, i) => (
-        <mesh
-          key={i}
-          position={[0, arch.y, arch.z]}
-          material={materials.brushedSteel}
-        >
+        <mesh key={i} position={[0, arch.y, arch.z]} material={materials.brushedSteel}>
           <torusGeometry args={[arch.r, 0.24, 20, 72, Math.PI]} />
         </mesh>
       ))}
 
-      {/* Architectural Data Center Columns & Overhead Beams flanking the Compute Hall */}
       {[-106, -116, -126].map((pz) => (
         <group key={pz}>
-          <mesh position={[-11.8, 4.0, pz]} material={materials.darkAnodized}>
+          <mesh position={[-11.8, 4.0, pz]} material={materials.darkAnodized} castShadow receiveShadow>
             <boxGeometry args={[0.75, 12.2, 0.9]} />
           </mesh>
-          <mesh position={[11.8, 4.0, pz]} material={materials.darkAnodized}>
+          <mesh position={[11.8, 4.0, pz]} material={materials.darkAnodized} castShadow receiveShadow>
             <boxGeometry args={[0.75, 12.2, 0.9]} />
           </mesh>
           <mesh position={[0, 10.2, pz]} material={materials.gunmetal}>
@@ -2132,24 +2225,26 @@ function GpuFabricActIII({
         </group>
       ))}
 
-      {/* Chamfered Stainless Spillway Channel Curbs guiding the unbroken tunnel water straight into the Manifold Hub */}
-      <mesh geometry={gpuGeos.curb} position={[-1.35, -1.82, -106.0]} material={materials.brushedSteel} />
-      <mesh geometry={gpuGeos.curb} position={[1.35, -1.82, -106.0]} material={materials.brushedSteel} />
+      <mesh geometry={gpuGeos.curb} position={[-1.35, -1.82, -106.0]} material={materials.brushedSteel} castShadow receiveShadow />
+      <mesh geometry={gpuGeos.curb} position={[1.35, -1.82, -106.0]} material={materials.brushedSteel} castShadow receiveShadow />
       <mesh position={[0, -2.14, -106.0]} material={materials.darkAnodized}>
         <boxGeometry args={[3.0, 0.12, 12.4]} />
       </mesh>
 
-      {/* Central Stainless Cold-Plate Coolant Manifold Hub (high-res 44 segs) */}
-      <mesh position={[0, -1.65, -111.6]} material={materials.brushedSteel}>
+      {/* Central Stainless Manifold Hub with Translucent Subsurface-Scattering Sight Collar */}
+      <mesh position={[0, -1.65, -111.6]} material={materials.brushedSteel} castShadow receiveShadow>
         <cylinderGeometry args={[1.05, 1.25, 0.55, 44]} />
       </mesh>
-      <mesh position={[0, -1.36, -111.6]} rotation={[Math.PI / 2, 0, 0]}>
+      <mesh position={[0, -1.42, -111.6]} material={materials.cryoSubsurface}>
+        <cylinderGeometry args={[1.08, 1.08, 0.16, 44]} />
+      </mesh>
+      <mesh position={[0, -1.33, -111.6]} rotation={[Math.PI / 2, 0, 0]}>
         <torusGeometry args={[0.92, 0.032, 16, 48]} />
         <meshBasicMaterial color={[0.76, 0.92, 1.2]} toneMapped={false} />
       </mesh>
 
       {coolantFeedGeos.map((geo, i) => (
-        <mesh key={i} geometry={geo} material={materials.gunmetal} />
+        <mesh key={i} geometry={geo} material={materials.gunmetal} castShadow />
       ))}
 
       {GPU_NODES.map((node, idx) => (
@@ -2187,13 +2282,17 @@ function GpuFabricActIII({
 }
 
 /* ========================================================================== */
-/* SINGLE CONTINUOUS C² ARC-LENGTH CAMERA SPLINE (ZERO CHOPPY PAUSES!)        */
+/* CONTINUOUS C² ARC-LENGTH CAMERA SPLINE + VELOCITY FEED FOR MOTION BLUR     */
 /* ========================================================================== */
-function CameraChoreographyRig({ pipelineCurve, storyRef, reducedMotion, isMobile }) {
+function CameraChoreographyRig({
+  pipelineCurve,
+  storyRef,
+  scrollVelocityRef,
+  reducedMotion,
+  isMobile,
+}) {
   const { camera } = useThree()
 
-  // One unified centripetal CatmullRomCurve3 for camera position + one for lookAt target.
-  // Sampled with .getPointAt(u) (arc-length parameterized) -> silky constant cinematic motion!
   const { posCurve, lookCurve } = useMemo(() => {
     const pA = new THREE.Vector3()
     const tA = new THREE.Vector3()
@@ -2220,21 +2319,14 @@ function CameraChoreographyRig({ pipelineCurve, storyRef, reducedMotion, isMobil
 
     const posCurve = new THREE.CatmullRomCurve3(
       [
-        // 01 Hero: 3/4 side-profile framing stealth jet aimed rightward down weathered runway
         new THREE.Vector3(-4.4, 1.25, 5.5),
-        // 01 Mid: Smooth rightward climb tracking behind the banking stealth jet
         new THREE.Vector3(6.2, 1.25, -7.8),
-        // 01->02 Portal entry: Sweeping cleanly into the grounded bolted steel intake
         new THREE.Vector3(16.2, 0.65, -26.5),
-        // 02 Inside curved steel pipeline (offset gently right so left Experience cards breathe)
         new THREE.Vector3(pA.x + rA.x * 0.48, pA.y + 0.45, pA.z + rA.z * 0.48),
         new THREE.Vector3(pB.x + rB.x * 0.5, pB.y + 0.4, pB.z + rB.z * 0.5),
         new THREE.Vector3(pC.x + rC.x * 0.32, pC.y + 0.45, pC.z + rC.z * 0.32),
-        // 03 Emerging seamlessly out of the diffuser cleanly into the Data Center Compute Vault
         new THREE.Vector3(0.0, 2.65, -105.0),
-        // 03 Prime GPU Fabric view
         new THREE.Vector3(0.0, 3.85, -106.8),
-        // 04-05 Calm elevated wide-angle architectural overview of the data center
         new THREE.Vector3(0.0, 10.6, -101.5),
       ],
       false,
@@ -2265,17 +2357,16 @@ function CameraChoreographyRig({ pipelineCurve, storyRef, reducedMotion, isMobil
   const targetPos = useRef(new THREE.Vector3(-4.4, 1.25, 5.5))
   const targetLook = useRef(new THREE.Vector3(1.5, -0.45, -0.4))
   const currentLook = useRef(new THREE.Vector3(1.5, -0.45, -0.4))
+  const prevCamPos = useRef(new THREE.Vector3(-4.4, 1.25, 5.5))
 
   useFrame((_, delta) => {
     const dt = Math.min(delta, 0.05)
     const p = THREE.MathUtils.clamp(storyRef.current.progress, 0, 1)
     const splineU = mapScrollToSplineU(p)
 
-    // Smooth monotonic mapping from scroll ratio [0..1] to uniform arc-length spline [0..1]
     posCurve.getPointAt(splineU, targetPos.current)
     lookCurve.getPointAt(splineU, targetLook.current)
 
-    // In Act III (Research, 56%–80%), gently ease camera target toward the focused GPU node
     const inResearch =
       THREE.MathUtils.smoothstep(p, 0.56, 0.63) *
       (1 - THREE.MathUtils.smoothstep(p, 0.78, 0.86))
@@ -2311,8 +2402,8 @@ function CameraChoreographyRig({ pipelineCurve, storyRef, reducedMotion, isMobil
     if (reducedMotion) {
       camera.position.copy(targetPos.current)
       currentLook.current.copy(targetLook.current)
+      scrollVelocityRef.current = 0
     } else {
-      // Responsive smooth damping (eliminates rubber-band lag while staying silky with Lenis)
       const damp = 9.5
       camera.position.x = THREE.MathUtils.damp(camera.position.x, targetPos.current.x, damp, dt)
       camera.position.y = THREE.MathUtils.damp(camera.position.y, targetPos.current.y, damp, dt)
@@ -2321,12 +2412,53 @@ function CameraChoreographyRig({ pipelineCurve, storyRef, reducedMotion, isMobil
       currentLook.current.x = THREE.MathUtils.damp(currentLook.current.x, targetLook.current.x, damp, dt)
       currentLook.current.y = THREE.MathUtils.damp(currentLook.current.y, targetLook.current.y, damp, dt)
       currentLook.current.z = THREE.MathUtils.damp(currentLook.current.z, targetLook.current.z, damp, dt)
+
+      // Compute true physical camera travel velocity -> drives cinema shutter Motion Blur!
+      const speed = camera.position.distanceTo(prevCamPos.current) / Math.max(dt, 0.008)
+      const blurStrength = Math.min(0.018, Math.max(0, (speed - 3.0) * 0.00055))
+      scrollVelocityRef.current = THREE.MathUtils.damp(
+        scrollVelocityRef.current,
+        blurStrength,
+        8,
+        dt
+      )
+      prevCamPos.current.copy(camera.position)
     }
 
     camera.lookAt(currentLook.current)
   })
 
   return null
+}
+
+function VaultShadowLight({ isMobile }) {
+  const target = useMemo(() => {
+    const obj = new THREE.Object3D()
+    obj.position.set(0, -1.6, -118)
+    return obj
+  }, [])
+
+  return (
+    <>
+      <primitive object={target} />
+      <directionalLight
+        position={[4, 14, -108]}
+        target={target}
+        intensity={1.35}
+        color="#dce6f4"
+        castShadow={!isMobile}
+        shadow-mapSize={[1024, 1024]}
+        shadow-camera-left={-14}
+        shadow-camera-right={14}
+        shadow-camera-top={14}
+        shadow-camera-bottom={-14}
+        shadow-camera-near={1}
+        shadow-camera-far={42}
+        shadow-bias={-0.0005}
+        shadow-radius={4}
+      />
+    </>
+  )
 }
 
 /* ========================================================================== */
@@ -2343,6 +2475,7 @@ function WorldContent({
   const pipelineCurve = useMemo(() => createPipelineCurve(), [])
   const jetCurve = useMemo(() => createJetFlightCurve(pipelineCurve), [pipelineCurve])
   const jetWorldPosRef = useRef(new THREE.Vector3(1.1, -0.85, 0.6))
+  const scrollVelocityRef = useRef(0)
 
   useEffect(() => {
     return () => materials.dispose()
@@ -2351,9 +2484,12 @@ function WorldContent({
   return (
     <>
       <color attach="background" args={['#06070A']} />
-      <fog attach="fog" args={['#06070A', 26, 96]} />
+      <fog attach="fog" args={['#06070A', 28, 108]} />
 
-      {/* Masterclass Warm-Key / Cool-Rim Studio Softboxes for Multi-Tonal Metal Separation */}
+      {/* Procedural Twilight HDRI Atmospheric Sky Dome */}
+      <ProceduralHdriSky reducedMotion={reducedMotion} />
+
+      {/* Multi-Temperature HDRI Studio Environment Reflections (Warm Key / Cool Rim / Dusk Horizon) */}
       <Environment resolution={256} frames={1}>
         <Lightformer
           form="rect"
@@ -2365,23 +2501,31 @@ function WorldContent({
         />
         <Lightformer
           form="rect"
-          intensity={1.75}
-          color="#9abae0"
+          intensity={1.85}
+          color="#92b6e0"
           position={[16, 5, -8]}
           rotation={[0, -Math.PI / 2, 0]}
           scale={[20, 6, 1]}
         />
         <Lightformer
           form="rect"
-          intensity={1.35}
-          color="#e2d5c4"
+          intensity={1.4}
+          color="#e5d4c0"
           position={[-14, 4, 4]}
           rotation={[0, Math.PI / 2, 0]}
           scale={[16, 6, 1]}
         />
         <Lightformer
           form="ring"
-          intensity={1.1}
+          intensity={1.25}
+          color="#b8c9de"
+          position={[10, 2, -26]}
+          rotation={[0, 0, 0]}
+          scale={20}
+        />
+        <Lightformer
+          form="ring"
+          intensity={1.0}
           color="#cad3df"
           position={[0, -6, 0]}
           rotation={[-Math.PI / 2, 0, 0]}
@@ -2389,9 +2533,31 @@ function WorldContent({
         />
       </Environment>
 
-      <ambientLight intensity={0.2} color="#cfd5df" />
-      <directionalLight position={[12, 16, 12]} intensity={2.25} color="#f7f5f0" />
-      <directionalLight position={[-12, 7, -16]} intensity={1.2} color="#98b8dd" />
+      {/* Soft Shadow-Casting Key Light (2048x2048 PCFSoftShadowMap) + Cool Rim Light */}
+      <ambientLight intensity={0.18} color="#cfd5df" />
+      <directionalLight
+        position={[14, 20, 12]}
+        intensity={2.35}
+        color="#f7f4ee"
+        castShadow={!isMobile}
+        shadow-mapSize={[2048, 2048]}
+        shadow-camera-left={-28}
+        shadow-camera-right={32}
+        shadow-camera-top={24}
+        shadow-camera-bottom={-32}
+        shadow-camera-near={2}
+        shadow-camera-far={95}
+        shadow-bias={-0.0004}
+        shadow-normalBias={0.03}
+        shadow-radius={4}
+      />
+      <directionalLight
+        position={[-12, 8, -16]}
+        intensity={1.2}
+        color="#92b4db"
+      />
+      {/* Soft shadow-casting overhead Data Center Vault light */}
+      <VaultShadowLight isMobile={isMobile} />
 
       <SupersonicJetFlight
         materials={materials}
@@ -2419,21 +2585,48 @@ function WorldContent({
         onSelectNode={onSelectNode}
       />
 
-      <CameraChoreographyRig
+      {/* Volumetric Light Shafts (Tunnel Fixtures + Data Center Vault God-Rays) */}
+      <VolumetricLightBeams
         pipelineCurve={pipelineCurve}
+        reducedMotion={reducedMotion}
+        isMobile={isMobile}
+      />
+
+      {/* Atmospheric Particles (Hangar Dust + Pipeline Water-Spray Wake + Data Center Motes) */}
+      <AtmosphericParticles
+        jetWorldPosRef={jetWorldPosRef}
         storyRef={storyRef}
         reducedMotion={reducedMotion}
         isMobile={isMobile}
       />
 
-      {/* Cinema DI Color-Grading Stack: 4x MSAA + Halation Bloom + Contrast/Saturation + Vignette + Subtle Film Grain + AgX Tone Mapping */}
+      <CameraChoreographyRig
+        pipelineCurve={pipelineCurve}
+        storyRef={storyRef}
+        scrollVelocityRef={scrollVelocityRef}
+        reducedMotion={reducedMotion}
+        isMobile={isMobile}
+      />
+
+      {/* Full Cinema DI Stack: N8AO + 4x MSAA + Halation Bloom + Shutter Motion Blur + Color Grade + AgX */}
       {!isMobile && (
         <EffectComposer multisampling={4}>
+          <N8AO
+            halfRes
+            aoRadius={1.25}
+            intensity={1.15}
+            distanceFalloff={0.85}
+            color="#020305"
+          />
           <Bloom
             intensity={0.42}
             luminanceThreshold={1.06}
             luminanceSmoothing={0.28}
             mipmapBlur
+          />
+          <ScrollMotionBlur
+            velocityRef={scrollVelocityRef}
+            reducedMotion={reducedMotion}
           />
           <BrightnessContrast brightness={0.015} contrast={0.075} />
           <HueSaturation hue={0} saturation={0.06} />
@@ -2462,7 +2655,7 @@ class WebGLErrorBoundary extends Component {
       return (
         <div
           aria-hidden="true"
-          className="fixed inset-0 z-0 bg-[radial-gradient(circle_at_72%_38%,rgba(122,162,212,0.12),#07080A_68%)]"
+          className="fixed inset-0 z-0 bg-[radial-gradient(circle_at_72%_38%,rgba(122,162,212,0.12),#06070A_68%)]"
         />
       )
     }
@@ -2502,12 +2695,13 @@ export default function ExascaleScene3D({
   return (
     <div
       aria-label="Interactive 3D aerospace and exascale infrastructure visualization"
-      className="fixed inset-0 z-0 bg-[#07080A]"
+      className="fixed inset-0 z-0 bg-[#06070A]"
     >
       <WebGLErrorBoundary>
         <Canvas
+          shadows="soft"
           dpr={isMobile ? [1, 1.5] : [1, 2]}
-          camera={{ position: [-4.4, 1.25, 5.5], fov: isMobile ? 54 : 44, near: 0.1, far: 175 }}
+          camera={{ position: [-4.4, 1.25, 5.5], fov: isMobile ? 54 : 44, near: 0.1, far: 240 }}
           gl={{
             antialias: true,
             toneMapping: THREE.ACESFilmicToneMapping,
