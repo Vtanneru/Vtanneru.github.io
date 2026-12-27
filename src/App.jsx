@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Lenis from 'lenis'
-import gsap from 'gsap'
-import { ScrollTrigger } from 'gsap/ScrollTrigger'
 import ExascaleScene3D from './components/ExascaleScene3D'
 import Navbar from './components/Navbar'
 import StoryChapterRail from './components/StoryChapterRail'
@@ -9,8 +7,6 @@ import HeroNozzleSection from './components/HeroNozzleSection'
 import ExperienceSection from './components/ExperienceSection'
 import ResearchAndSplitSection from './components/ResearchAndSplitSection'
 import FooterSection from './components/FooterSection'
-
-gsap.registerPlugin(ScrollTrigger)
 
 export default function App() {
   const lenisRef = useRef(null)
@@ -42,92 +38,125 @@ export default function App() {
       '(prefers-reduced-motion: reduce)'
     ).matches
 
-    const lenis = new Lenis({
-      duration: prefersReducedMotion ? 0.01 : 1.12,
-      easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
-      orientation: 'vertical',
-      gestureOrientation: 'vertical',
-      smoothWheel: !prefersReducedMotion,
-      wheelMultiplier: 0.9,
-      touchMultiplier: 1.5,
-    })
-
-    lenisRef.current = lenis
-    lenis.on('scroll', ScrollTrigger.update)
-
-    const rafCallback = (time) => {
-      lenis.raf(time * 1000)
+    // Cache layout metrics outside the scroll hot path -> ZERO forced layout reflows during scroll
+    const metrics = {
+      maxScroll: 1,
+      innerHeight: window.innerHeight,
+      isSideBySide: window.innerWidth >= 1024,
+      expTop: Infinity,
+      resTop: Infinity,
+      projTop: Infinity,
+      honTop: Infinity,
+      eduTop: Infinity,
     }
-    gsap.ticker.add(rafCallback)
-    gsap.ticker.lagSmoothing(0)
 
-    const handleScrollMetrics = () => {
+    const measureLayout = () => {
       const scrollY = window.scrollY
-      const maxScroll = Math.max(
+      metrics.innerHeight = window.innerHeight
+      metrics.isSideBySide = window.innerWidth >= 1024
+      metrics.maxScroll = Math.max(
         1,
         document.documentElement.scrollHeight - window.innerHeight
       )
-      const ratio = Math.max(0, Math.min(1, scrollY / maxScroll))
+      const getTop = (id) => {
+        const el = document.getElementById(id)
+        return el ? el.getBoundingClientRect().top + scrollY : Infinity
+      }
+      metrics.expTop = getTop('experience')
+      metrics.resTop = getTop('research')
+      metrics.projTop = getTop('projects')
+      metrics.honTop = getTop('honors')
+      metrics.eduTop = getTop('education')
+    }
 
-      // Drive 5-act 3D camera progress directly at 60fps with zero React state churn
+    let lastScrollY = -1
+    const updateScrollMetrics = (rawScrollY) => {
+      const scrollY =
+        typeof rawScrollY === 'number' ? rawScrollY : window.scrollY
+      if (Math.abs(scrollY - lastScrollY) < 0.05) return
+      lastScrollY = scrollY
+
+      const ratio = Math.max(0, Math.min(1, scrollY / metrics.maxScroll))
+
+      // Drive 5-act 3D camera progress directly at 60fps with zero DOM reads or React churn
       storyRef.current.progress = ratio
 
       if (progressBarRef.current) {
         progressBarRef.current.style.transform = `scaleX(${ratio})`
       }
 
-      const expEl = document.getElementById('experience')
-      const resEl = document.getElementById('research')
-      const projEl = document.getElementById('projects')
-      const honEl = document.getElementById('honors')
-      const eduEl = document.getElementById('education')
-
       const threshold = 165
-      const isSideBySide = window.innerWidth >= 1024
-      const nearBottom =
-        window.scrollY + window.innerHeight >=
-        document.documentElement.scrollHeight - 48
+      const nearBottom = scrollY >= metrics.maxScroll - 48
 
       let nextSection = 'hero'
       if (
         nearBottom ||
-        (eduEl && eduEl.getBoundingClientRect().top <= window.innerHeight * 0.52)
+        metrics.eduTop - scrollY <= metrics.innerHeight * 0.52
       ) {
         nextSection = 'education'
       } else if (
-        !isSideBySide &&
-        honEl &&
-        honEl.getBoundingClientRect().top <= threshold
+        !metrics.isSideBySide &&
+        metrics.honTop - scrollY <= threshold
       ) {
         nextSection = 'honors'
-      } else if (projEl && projEl.getBoundingClientRect().top <= threshold) {
-        nextSection = isSideBySide
+      } else if (metrics.projTop - scrollY <= threshold) {
+        nextSection = metrics.isSideBySide
           ? preferredSplitSectionRef.current
           : 'projects'
-      } else if (resEl && resEl.getBoundingClientRect().top <= threshold) {
+      } else if (metrics.resTop - scrollY <= threshold) {
         nextSection = 'research'
-      } else if (expEl && expEl.getBoundingClientRect().top <= threshold) {
+      } else if (metrics.expTop - scrollY <= threshold) {
         nextSection = 'experience'
       }
       setActiveSection((prev) => (prev === nextSection ? prev : nextSection))
     }
 
-    lenis.on('scroll', handleScrollMetrics)
-    window.addEventListener('scroll', handleScrollMetrics, { passive: true })
-    window.addEventListener('resize', handleScrollMetrics, { passive: true })
-    handleScrollMetrics()
+    measureLayout()
+    updateScrollMetrics(window.scrollY)
 
-    const refreshTimeout = setTimeout(() => {
-      ScrollTrigger.refresh()
-    }, 250)
+    const lenis = new Lenis({
+      duration: prefersReducedMotion ? 0.01 : 0.92,
+      easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
+      orientation: 'vertical',
+      gestureOrientation: 'vertical',
+      smoothWheel: !prefersReducedMotion,
+      wheelMultiplier: 0.88,
+      touchMultiplier: 1.35,
+    })
+
+    lenisRef.current = lenis
+    lenis.on('scroll', (e) => {
+      updateScrollMetrics(e.scroll)
+    })
+
+    let rafId = 0
+    const onRaf = (time) => {
+      lenis.raf(time)
+      rafId = window.requestAnimationFrame(onRaf)
+    }
+    rafId = window.requestAnimationFrame(onRaf)
+
+    const onNativeScroll = () => updateScrollMetrics(window.scrollY)
+    const onResize = () => {
+      measureLayout()
+      lastScrollY = -1
+      updateScrollMetrics(window.scrollY)
+    }
+
+    window.addEventListener('scroll', onNativeScroll, { passive: true })
+    window.addEventListener('resize', onResize, { passive: true })
+
+    let resizeObserver = null
+    if (typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(onResize)
+      resizeObserver.observe(document.documentElement)
+    }
 
     return () => {
-      clearTimeout(refreshTimeout)
-      window.removeEventListener('scroll', handleScrollMetrics)
-      window.removeEventListener('resize', handleScrollMetrics)
-      lenis.off('scroll', handleScrollMetrics)
-      lenis.off('scroll', ScrollTrigger.update)
-      gsap.ticker.remove(rafCallback)
+      window.cancelAnimationFrame(rafId)
+      resizeObserver?.disconnect()
+      window.removeEventListener('scroll', onNativeScroll)
+      window.removeEventListener('resize', onResize)
       lenis.destroy()
       lenisRef.current = null
     }

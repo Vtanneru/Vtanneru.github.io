@@ -24,10 +24,10 @@ export default function ResearchAndSplitSection({
         id="research"
         className="relative pt-14 sm:pt-20 pb-28 sm:pb-36 px-4 sm:px-6 lg:px-8"
       >
-        {/* Soft feathered scrim — blends smoothly out of the flaring steel tunnel without a hard dark bar */}
+        {/* Soft double-feathered scrim — vanishes cleanly into the pipeline spillway above and GPU vault below */}
         <div
           aria-hidden="true"
-          className="absolute inset-x-0 top-0 h-56 pointer-events-none bg-[linear-gradient(180deg,rgba(7,8,10,0.52)_0%,rgba(7,8,10,0.28)_52%,transparent_100%)]"
+          className="absolute inset-x-0 top-0 h-60 pointer-events-none bg-[linear-gradient(180deg,transparent_0%,rgba(7,8,10,0.44)_28%,rgba(7,8,10,0.22)_68%,transparent_100%)]"
         />
 
         <div className="relative z-10 max-w-7xl mx-auto">

@@ -1,16 +1,12 @@
 import { Component, useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
-import { Environment, Lightformer, MeshReflectorMaterial } from '@react-three/drei'
+import { Environment, Lightformer } from '@react-three/drei'
 import {
   EffectComposer,
   Bloom,
-  N8AO,
   Vignette,
   ToneMapping,
-  BrightnessContrast,
-  HueSaturation,
-  Noise,
 } from '@react-three/postprocessing'
 import { ToneMappingMode } from 'postprocessing'
 import {
@@ -603,23 +599,14 @@ function useHardwareMaterials() {
       roughness: 0.72,
     })
 
-    // Translucent Cryo-Polymer / Quartz Subsurface Scattering Material for Manifold Collar & Fittings
-    const cryoSubsurface = new THREE.MeshPhysicalMaterial({
-      color: new THREE.Color('#3a5372'),
-      emissive: new THREE.Color('#274366'),
-      emissiveIntensity: 0.55,
-      metalness: 0.08,
-      roughness: 0.16,
-      transmission: 0.45,
-      thickness: 0.65,
-      ior: 1.46,
-      attenuationColor: new THREE.Color('#8cb5e6'),
-      attenuationDistance: 0.75,
-      sheen: 0.75,
-      sheenRoughness: 0.3,
-      sheenColor: new THREE.Color('#b6d0f2'),
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.08,
+    // Luminous Cryo-Polymer Material (shares compiled PBR program -> zero mid-scroll shader stutter!)
+    const cryoSubsurface = new THREE.MeshStandardMaterial({
+      color: new THREE.Color('#5a86b8'),
+      emissive: new THREE.Color('#346094'),
+      emissiveIntensity: 0.78,
+      metalness: 0.32,
+      roughness: 0.12,
+      envMapIntensity: 2.2,
     })
 
     const canopyGlass = new THREE.MeshPhysicalMaterial({
@@ -635,27 +622,29 @@ function useHardwareMaterials() {
       envMapIntensity: 1.85,
     })
 
-    const siliconDie = new THREE.MeshPhysicalMaterial({
-      color: new THREE.Color('#182230'),
-      metalness: 0.92,
-      roughness: 0.13,
-      iridescence: 0.82,
-      iridescenceIOR: 1.82,
-      iridescenceThicknessMinimum: 210,
-      iridescenceThicknessMaximum: 560,
-      sheen: 0.35,
-      sheenColor: new THREE.Color('#9abae0'),
+    // Mirror-finish AI Silicon Die (shares compiled PBR program -> instant zero-hitch vault entry!)
+    const siliconDie = new THREE.MeshStandardMaterial({
+      color: new THREE.Color('#24364e'),
+      emissive: new THREE.Color('#142338'),
+      emissiveIntensity: 0.45,
+      metalness: 0.94,
+      roughness: 0.1,
+      envMapIntensity: 2.4,
     })
 
-    const runwayFallback = new THREE.MeshStandardMaterial({
+    // Damp weathered runway with crisp HDRI specular sheen & rainwater puddle roughness (zero double-render pass!)
+    const runwaySurface = new THREE.MeshPhysicalMaterial({
       map: runway.map,
       normalMap: runway.normalMap,
-      normalScale: new THREE.Vector2(0.85, 0.85),
+      normalScale: new THREE.Vector2(0.8, 0.8),
       roughnessMap: runway.roughnessMap,
       aoMap: runway.aoMap,
-      aoMapIntensity: 0.95,
-      metalness: 0.2,
-      roughness: 0.95,
+      aoMapIntensity: 0.92,
+      metalness: 0.26,
+      roughness: 0.92,
+      clearcoat: 0.38,
+      clearcoatRoughness: 0.22,
+      envMapIntensity: 1.85,
     })
 
     const terrainGround = new THREE.MeshStandardMaterial({
@@ -688,7 +677,7 @@ function useHardwareMaterials() {
       cryoSubsurface,
       canopyGlass,
       siliconDie,
-      runwayFallback,
+      runwaySurface,
       terrainGround,
       hallFloor,
       dispose() {
@@ -706,7 +695,7 @@ function useHardwareMaterials() {
         cryoSubsurface.dispose()
         canopyGlass.dispose()
         siliconDie.dispose()
-        runwayFallback.dispose()
+        runwaySurface.dispose()
         terrainGround.dispose()
         hallFloor.dispose()
       },
@@ -943,7 +932,7 @@ function VolumetricLightBeams({ pipelineCurve, reducedMotion, isMobile }) {
 /* ========================================================================== */
 /* PHYSICAL PARTICLES: HANGAR DUST + JET SPRAY MIST + DATA CENTER MOTES       */
 /* ========================================================================== */
-function AtmosphericParticles({ jetWorldPosRef, storyRef, reducedMotion, isMobile }) {
+function AtmosphericParticles({ jetWorldPosRef, smoothProgressRef, reducedMotion, isMobile }) {
   const dustRef = useRef(null)
   const sprayRef = useRef(null)
   const elapsedRef = useRef(1.4)
@@ -1008,7 +997,7 @@ function AtmosphericParticles({ jetWorldPosRef, storyRef, reducedMotion, isMobil
 
     // Subtle aerodynamic water-mist spray kicked up behind the jet while skimming through the pipeline!
     if (sprayRef.current) {
-      const p = storyRef.current.progress
+      const p = smoothProgressRef.current
       const inTunnel = p > 0.2 && p < 0.54
       sprayRef.current.visible = inTunnel
       if (inTunnel) {
@@ -1115,7 +1104,7 @@ function SupersonicJetFlight({
   materials,
   jetCurve,
   jetWorldPosRef,
-  storyRef,
+  smoothProgressRef,
   reducedMotion,
   isMobile,
 }) {
@@ -1325,11 +1314,12 @@ function SupersonicJetFlight({
 
   useFrame((_, delta) => {
     const dt = Math.min(delta, 0.05)
-    const p = storyRef.current.progress
+    // Lock jet strictly to the same damped scalar spline progress as the camera -> zero jitter!
+    const p = smoothProgressRef.current
     const splineU = mapScrollToSplineU(p)
     const flightU = THREE.MathUtils.clamp(splineU / 0.86, 0, 1)
 
-    if (!reducedMotion) {
+    if (!reducedMotion && flightU < 0.995) {
       elapsedRef.current += dt
       shockMaterial.uniforms.uTime.value = elapsedRef.current
     }
@@ -1338,33 +1328,36 @@ function SupersonicJetFlight({
     shockMaterial.uniforms.uThrottle.value = throttle
 
     if (afterburnerLightRef.current) {
-      afterburnerLightRef.current.intensity = 6.2 * throttle
+      afterburnerLightRef.current.intensity = flightU < 0.995 ? 6.2 * throttle : 0
     }
 
     if (jetGroupRef.current) {
-      jetCurve.getPointAt(flightU, tmpPos)
-      jetCurve.getPointAt(Math.min(1, flightU + 0.012), tmpAhead)
+      const visible = flightU < 0.995
+      jetGroupRef.current.visible = visible
+      if (visible) {
+        jetCurve.getPointAt(flightU, tmpPos)
+        jetCurve.getPointAt(Math.min(1, flightU + 0.012), tmpAhead)
 
-      if (!reducedMotion) {
-        tmpPos.y += Math.sin(elapsedRef.current * 2.1) * 0.016
+        if (!reducedMotion) {
+          tmpPos.y += Math.sin(elapsedRef.current * 2.1) * 0.014
+        }
+
+        jetGroupRef.current.position.copy(tmpPos)
+        jetWorldPosRef.current.copy(tmpPos)
+
+        tmpLookMat.lookAt(tmpPos, tmpAhead, WORLD_UP)
+        tmpQuat.setFromRotationMatrix(tmpLookMat)
+
+        const rightBank = Math.sin(THREE.MathUtils.smoothstep(p, 0.06, 0.27) * Math.PI)
+        const tunnelCurveBank = Math.sin(THREE.MathUtils.smoothstep(p, 0.28, 0.49) * Math.PI)
+        const takeoffPitch = Math.sin(THREE.MathUtils.smoothstep(p, 0.06, 0.22) * Math.PI) * 0.12
+        const rollAngle = -rightBank * 0.36 + tunnelCurveBank * 0.2
+
+        pitchQuat.setFromAxisAngle(xAxis, takeoffPitch)
+        bankQuat.setFromAxisAngle(zAxis, rollAngle)
+
+        jetGroupRef.current.quaternion.copy(tmpQuat).multiply(pitchQuat).multiply(bankQuat)
       }
-
-      jetGroupRef.current.position.copy(tmpPos)
-      jetWorldPosRef.current.copy(tmpPos)
-
-      tmpLookMat.lookAt(tmpPos, tmpAhead, WORLD_UP)
-      tmpQuat.setFromRotationMatrix(tmpLookMat)
-
-      const rightBank = Math.sin(THREE.MathUtils.smoothstep(p, 0.06, 0.27) * Math.PI)
-      const tunnelCurveBank = Math.sin(THREE.MathUtils.smoothstep(p, 0.28, 0.49) * Math.PI)
-      const takeoffPitch = Math.sin(THREE.MathUtils.smoothstep(p, 0.06, 0.22) * Math.PI) * 0.12
-      const rollAngle = -rightBank * 0.36 + tunnelCurveBank * 0.2
-
-      pitchQuat.setFromAxisAngle(xAxis, takeoffPitch)
-      bankQuat.setFromAxisAngle(zAxis, rollAngle)
-
-      jetGroupRef.current.quaternion.copy(tmpQuat).multiply(pitchQuat).multiply(bankQuat)
-      jetGroupRef.current.visible = flightU < 0.995
     }
 
     // Subtle supersonic afterburner embers
@@ -1404,38 +1397,14 @@ function SupersonicJetFlight({
         <planeGeometry args={[260, 220]} />
       </mesh>
 
-      {/* Damp Weathered Asphalt Runway with REAL Planar Reflections (Desktop) + Soft Shadows */}
+      {/* Damp Weathered Asphalt Runway with Wet Puddle Specular Reflections & Soft Shadows */}
       <group position={[8.6, -2.23, -13.2]} rotation={[0, runwayAngle, 0]}>
         <mesh
           geometry={geometries.runwayPlaneGeo}
+          material={materials.runwaySurface}
           rotation={[-Math.PI / 2, 0, 0]}
           receiveShadow
-        >
-          {!isMobile ? (
-            <MeshReflectorMaterial
-              map={materials.runway.map}
-              normalMap={materials.runway.normalMap}
-              normalScale={[0.75, 0.75]}
-              roughnessMap={materials.runway.roughnessMap}
-              aoMap={materials.runway.aoMap}
-              aoMapIntensity={0.9}
-              mirror={0.48}
-              blur={[320, 96]}
-              resolution={512}
-              mixBlur={0.84}
-              mixStrength={1.6}
-              mixContrast={1.08}
-              depthScale={0.55}
-              minDepthThreshold={0.4}
-              maxDepthThreshold={1.35}
-              metalness={0.22}
-              roughness={0.92}
-              color="#c8ced8"
-            />
-          ) : (
-            <primitive object={materials.runwayFallback} attach="material" />
-          )}
-        </mesh>
+        />
 
         <instancedMesh ref={edgeLightRef} args={[null, null, edgeLightCount]}>
           <boxGeometry args={[1, 1, 1]} />
@@ -1542,14 +1511,6 @@ function SupersonicJetFlight({
             toneMapped={false}
           />
         </instancedMesh>
-
-        <pointLight
-          position={[-3.2, 3.2, -1.8]}
-          color="#D8E0EC"
-          intensity={12}
-          distance={18}
-          decay={2}
-        />
 
         <mesh
           ref={vaporRightRef}
@@ -1671,6 +1632,7 @@ function PipelineTunnelActII({
   materials,
   pipelineCurve,
   jetWorldPosRef,
+  smoothProgressRef,
   reducedMotion,
   isMobile,
 }) {
@@ -1731,13 +1693,13 @@ function PipelineTunnelActII({
     const intakeBell = ensureUv2(new THREE.LatheGeometry(bellPts, 64))
     intakeBell.rotateX(-Math.PI / 2)
 
-    const segs = isMobile ? 48 : 96
-    const fullSteelHull = buildCurvedTunnelShell(pipelineCurve, segs, isMobile ? 36 : 56, 5.35)
+    const segs = isMobile ? 48 : 76
+    const fullSteelHull = buildCurvedTunnelShell(pipelineCurve, segs, isMobile ? 32 : 44, 5.35)
 
     const waterRibbon = buildWatertightChannelSurface(
       pipelineCurve,
-      isMobile ? 72 : 160,
-      isMobile ? 28 : 56,
+      isMobile ? 64 : 120,
+      isMobile ? 24 : 44,
       10.75,
       -1.85
     )
@@ -1835,6 +1797,7 @@ function PipelineTunnelActII({
   }, [portalWallGeo, curvedGeos, waterMat])
 
   useFrame((_, delta) => {
+    if (smoothProgressRef.current > 0.72) return
     const dt = Math.min(delta, 0.05)
     if (!reducedMotion) {
       elapsedRef.current += dt
@@ -1865,14 +1828,6 @@ function PipelineTunnelActII({
           <torusGeometry args={[5.44, 0.032, 12, 64]} />
           <meshBasicMaterial color={[0.78, 0.88, 1.05]} toneMapped={false} />
         </mesh>
-
-        <pointLight
-          position={[-3.5, 4.5, 6.5]}
-          color="#D2DCE8"
-          intensity={16}
-          distance={26}
-          decay={2}
-        />
       </group>
 
       <mesh geometry={curvedGeos.fullSteelHull} material={materials.pipelineWall} receiveShadow />
@@ -1894,9 +1849,8 @@ function PipelineTunnelActII({
         <meshBasicMaterial color={[1.15, 1.2, 1.28]} toneMapped={false} />
       </instancedMesh>
 
-      <pointLight position={[22.0, 3.6, -48]} color="#CFD9E6" intensity={16} distance={28} decay={2} />
-      <pointLight position={[15.0, 3.6, -72]} color="#CFD9E6" intensity={16} distance={28} decay={2} />
-      <pointLight position={[3.5, 3.6, -92]} color="#CFD9E6" intensity={14} distance={26} decay={2} />
+      <pointLight position={[21.0, 3.6, -50]} color="#CFD9E6" intensity={18} distance={38} decay={2} />
+      <pointLight position={[8.0, 3.6, -84]} color="#CFD9E6" intensity={18} distance={38} decay={2} />
 
       <mesh geometry={curvedGeos.waterRibbon} material={waterMat} />
     </group>
@@ -2010,16 +1964,16 @@ function GpuModule({
       }}
     >
       <mesh geometry={gpuGeos.base} position={[0, 0, 0]} material={materials.darkAnodized} castShadow receiveShadow />
-      <mesh geometry={gpuGeos.rail} position={[-1.08, 0.18, 0]} material={materials.brushedSteel} castShadow receiveShadow />
-      <mesh geometry={gpuGeos.rail} position={[1.08, 0.18, 0]} material={materials.brushedSteel} castShadow receiveShadow />
-      <mesh geometry={gpuGeos.rearBar} position={[0, 0.18, -1.28]} material={materials.gunmetal} castShadow />
+      <mesh geometry={gpuGeos.rail} position={[-1.08, 0.18, 0]} material={materials.brushedSteel} />
+      <mesh geometry={gpuGeos.rail} position={[1.08, 0.18, 0]} material={materials.brushedSteel} />
+      <mesh geometry={gpuGeos.rearBar} position={[0, 0.18, -1.28]} material={materials.gunmetal} />
 
       {finPositions.map((fx, i) => (
-        <mesh key={i} geometry={gpuGeos.fin} position={[fx, 0.24, -0.78]} material={materials.gunmetal} castShadow />
+        <mesh key={i} geometry={gpuGeos.fin} position={[fx, 0.24, -0.78]} material={materials.gunmetal} />
       ))}
 
-      <mesh geometry={gpuGeos.interposer} position={[0, 0.14, 0.35]} material={materials.darkAnodized} receiveShadow />
-      <mesh geometry={gpuGeos.die} position={[0, 0.19, 0.35]} material={materials.siliconDie} castShadow />
+      <mesh geometry={gpuGeos.interposer} position={[0, 0.14, 0.35]} material={materials.darkAnodized} />
+      <mesh geometry={gpuGeos.die} position={[0, 0.19, 0.35]} material={materials.siliconDie} />
       <mesh position={[0, 0.185, -0.1]} material={materials.titanium}>
         <boxGeometry args={[0.84, 0.035, 0.05]} />
       </mesh>
@@ -2033,7 +1987,7 @@ function GpuModule({
         [0.54, 0.185, 0.12],
         [0.54, 0.185, 0.58],
       ].map(([hx, hy, hz], i) => (
-        <mesh key={i} geometry={gpuGeos.hbm} position={[hx, hy, hz]} material={materials.titanium} castShadow />
+        <mesh key={i} geometry={gpuGeos.hbm} position={[hx, hy, hz]} material={materials.titanium} />
       ))}
 
       {/* Translucent Subsurface-Scattering Cryo Quick-Disconnect Fittings */}
@@ -2059,6 +2013,7 @@ function GpuModule({
 function GpuFabricActIII({
   materials,
   storyRef,
+  smoothProgressRef,
   reducedMotion,
   isMobile,
   onHoverNode,
@@ -2110,6 +2065,7 @@ function GpuFabricActIII({
         transparent: true,
         toneMapped: false,
       })
+      material.customProgramCacheKey = () => 'exascale-optical-fiber-v1'
       return { aIdx, bIdx, geometry, material }
     })
   }, [isMobile])
@@ -2137,6 +2093,7 @@ function GpuFabricActIII({
   }, [gpuGeos, fiberData, coolantFeedGeos])
 
   useFrame((_, delta) => {
+    if (smoothProgressRef.current < 0.42) return
     const dt = Math.min(delta, 0.05)
 
     const activeIdx =
@@ -2244,7 +2201,7 @@ function GpuFabricActIII({
       </mesh>
 
       {coolantFeedGeos.map((geo, i) => (
-        <mesh key={i} geometry={geo} material={materials.gunmetal} castShadow />
+        <mesh key={i} geometry={geo} material={materials.gunmetal} />
       ))}
 
       {GPU_NODES.map((node, idx) => (
@@ -2269,14 +2226,12 @@ function GpuFabricActIII({
         ref={activeFocusLightRef}
         position={[0, -0.3, -113.9]}
         color="#A3C1E8"
-        intensity={8.0}
-        distance={8.5}
+        intensity={8.5}
+        distance={10}
         decay={2}
       />
 
-      <pointLight position={[0, 8.5, -115]} color="#C8D6E8" intensity={14} distance={38} decay={2} />
-      <pointLight position={[7, 6.5, -112]} color="#E6EAF0" intensity={10} distance={30} decay={2} />
-      <pointLight position={[-6, 7.5, -114]} color="#B0C4DE" intensity={6} distance={28} decay={2} />
+      <pointLight position={[1.5, 8.2, -115]} color="#D2DFF0" intensity={18} distance={42} decay={2} />
     </group>
   )
 }
@@ -2287,6 +2242,7 @@ function GpuFabricActIII({
 function CameraChoreographyRig({
   pipelineCurve,
   storyRef,
+  smoothProgressRef,
   scrollVelocityRef,
   reducedMotion,
   isMobile,
@@ -2354,108 +2310,182 @@ function CameraChoreographyRig({
     return { posCurve, lookCurve }
   }, [pipelineCurve])
 
-  const targetPos = useRef(new THREE.Vector3(-4.4, 1.25, 5.5))
-  const targetLook = useRef(new THREE.Vector3(1.5, -0.45, -0.4))
-  const currentLook = useRef(new THREE.Vector3(1.5, -0.45, -0.4))
+  const splinePos = useRef(new THREE.Vector3(-4.4, 1.25, 5.5))
+  const splineLook = useRef(new THREE.Vector3(1.5, -0.45, -0.4))
+  const focusOffsetPos = useRef(new THREE.Vector3(0, 0, 0))
+  const focusOffsetLook = useRef(new THREE.Vector3(0, 0, 0))
   const prevCamPos = useRef(new THREE.Vector3(-4.4, 1.25, 5.5))
 
   useFrame((_, delta) => {
     const dt = Math.min(delta, 0.05)
-    const p = THREE.MathUtils.clamp(storyRef.current.progress, 0, 1)
+    const targetP = THREE.MathUtils.clamp(storyRef.current.progress, 0, 1)
+
+    // Damp scalar progress ON the C² spline rail itself -> ZERO chord-cutting, ZERO lateral wobble!
+    if (reducedMotion) {
+      smoothProgressRef.current = targetP
+    } else {
+      smoothProgressRef.current = THREE.MathUtils.damp(
+        smoothProgressRef.current,
+        targetP,
+        11,
+        dt
+      )
+    }
+
+    const p = smoothProgressRef.current
     const splineU = mapScrollToSplineU(p)
 
-    posCurve.getPointAt(splineU, targetPos.current)
-    lookCurve.getPointAt(splineU, targetLook.current)
+    posCurve.getPointAt(splineU, splinePos.current)
+    lookCurve.getPointAt(splineU, splineLook.current)
 
+    // Smoothly damp ONLY the interactive GPU node focus offset in Act III
     const inResearch =
       THREE.MathUtils.smoothstep(p, 0.56, 0.63) *
       (1 - THREE.MathUtils.smoothstep(p, 0.78, 0.86))
 
-    if (inResearch > 0.01) {
+    let fx = 0
+    let fy = 0
+    let fz = 0
+    let lx = 0
+    let ly = 0
+    let lz = 0
+
+    if (inResearch > 0.005) {
       const idx =
         storyRef.current.hoveredPubIndex !== null
           ? storyRef.current.hoveredPubIndex
           : storyRef.current.activePubIndex
       const node = GPU_NODES[idx] || GPU_NODES[0]
 
-      targetPos.current.x += node.pos[0] * 0.44 * inResearch
-      targetPos.current.y += (isMobile ? 1.4 : 0.2) * inResearch
-      targetPos.current.z += (node.pos[2] + 118.5) * 0.2 * inResearch
+      fx = node.pos[0] * 0.44 * inResearch
+      fy = (isMobile ? 1.4 : 0.2) * inResearch
+      fz = (node.pos[2] + 118.5) * 0.2 * inResearch
 
-      targetLook.current.x = THREE.MathUtils.lerp(
-        targetLook.current.x,
-        node.pos[0] * 0.8,
-        inResearch
-      )
-      targetLook.current.y = THREE.MathUtils.lerp(
-        targetLook.current.y,
-        node.pos[1] + 0.15,
-        inResearch
-      )
-      targetLook.current.z = THREE.MathUtils.lerp(
-        targetLook.current.z,
-        node.pos[2],
-        inResearch
-      )
+      lx = (node.pos[0] * 0.8 - splineLook.current.x) * inResearch
+      ly = (node.pos[1] + 0.15 - splineLook.current.y) * inResearch
+      lz = (node.pos[2] - splineLook.current.z) * inResearch
     }
 
     if (reducedMotion) {
-      camera.position.copy(targetPos.current)
-      currentLook.current.copy(targetLook.current)
+      focusOffsetPos.current.set(fx, fy, fz)
+      focusOffsetLook.current.set(lx, ly, lz)
       scrollVelocityRef.current = 0
     } else {
-      const damp = 9.5
-      camera.position.x = THREE.MathUtils.damp(camera.position.x, targetPos.current.x, damp, dt)
-      camera.position.y = THREE.MathUtils.damp(camera.position.y, targetPos.current.y, damp, dt)
-      camera.position.z = THREE.MathUtils.damp(camera.position.z, targetPos.current.z, damp, dt)
+      const fDamp = 7.5
+      focusOffsetPos.current.x = THREE.MathUtils.damp(focusOffsetPos.current.x, fx, fDamp, dt)
+      focusOffsetPos.current.y = THREE.MathUtils.damp(focusOffsetPos.current.y, fy, fDamp, dt)
+      focusOffsetPos.current.z = THREE.MathUtils.damp(focusOffsetPos.current.z, fz, fDamp, dt)
 
-      currentLook.current.x = THREE.MathUtils.damp(currentLook.current.x, targetLook.current.x, damp, dt)
-      currentLook.current.y = THREE.MathUtils.damp(currentLook.current.y, targetLook.current.y, damp, dt)
-      currentLook.current.z = THREE.MathUtils.damp(currentLook.current.z, targetLook.current.z, damp, dt)
+      focusOffsetLook.current.x = THREE.MathUtils.damp(focusOffsetLook.current.x, lx, fDamp, dt)
+      focusOffsetLook.current.y = THREE.MathUtils.damp(focusOffsetLook.current.y, ly, fDamp, dt)
+      focusOffsetLook.current.z = THREE.MathUtils.damp(focusOffsetLook.current.z, lz, fDamp, dt)
+    }
 
-      // Compute true physical camera travel velocity -> drives cinema shutter Motion Blur!
+    camera.position.copy(splinePos.current).add(focusOffsetPos.current)
+    splineLook.current.add(focusOffsetLook.current)
+    camera.lookAt(splineLook.current)
+
+    if (!reducedMotion) {
       const speed = camera.position.distanceTo(prevCamPos.current) / Math.max(dt, 0.008)
-      const blurStrength = Math.min(0.018, Math.max(0, (speed - 3.0) * 0.00055))
+      const blurStrength = Math.min(0.015, Math.max(0, (speed - 4.5) * 0.00048))
       scrollVelocityRef.current = THREE.MathUtils.damp(
         scrollVelocityRef.current,
         blurStrength,
-        8,
+        10,
         dt
       )
       prevCamPos.current.copy(camera.position)
     }
-
-    camera.lookAt(currentLook.current)
   })
 
   return null
 }
 
-function VaultShadowLight({ isMobile }) {
-  const target = useMemo(() => {
+function ShaderPrewarmer({ isMobile }) {
+  const { gl, scene, camera } = useThree()
+  const compiledRef = useRef(false)
+
+  useFrame(() => {
+    // Wait until <Environment frames={1}> has populated scene.environment PMREM
+    // so gl.compile compiles the FINAL USE_ENVMAP shader permutations for all 5 acts!
+    if (compiledRef.current || !scene.environment) return
+    compiledRef.current = true
+
+    const hiddenMeshes = []
+    scene.traverse((obj) => {
+      if (obj.isMesh && !obj.visible) {
+        obj.visible = true
+        hiddenMeshes.push(obj)
+      }
+    })
+    // Match EffectComposer's linear (NoToneMapping) target on desktop so compiled programs are 100% cache-hit!
+    const prevToneMapping = gl.toneMapping
+    if (!isMobile) {
+      gl.toneMapping = THREE.NoToneMapping
+    }
+    gl.compile(scene, camera)
+    gl.toneMapping = prevToneMapping
+
+    for (let i = 0; i < hiddenMeshes.length; i++) {
+      hiddenMeshes[i].visible = false
+    }
+  })
+
+  return null
+}
+
+function UnifiedKeyShadowLight({ smoothProgressRef, isMobile }) {
+  const keyLightRef = useRef(null)
+  const targetObj = useMemo(() => {
     const obj = new THREE.Object3D()
-    obj.position.set(0, -1.6, -118)
+    obj.position.set(8, -1, -12)
     return obj
   }, [])
 
+  // Single constant shadow-casting directional light: NEVER toggles castShadow (zero GLSL shader recompiles!)
+  // Smoothly relocates its shadow frustum from the Runway to the GPU Vault as you travel through the pipeline.
+  useFrame(() => {
+    if (!keyLightRef.current) return
+    const blend = THREE.MathUtils.smoothstep(smoothProgressRef.current, 0.36, 0.52)
+    keyLightRef.current.position.set(
+      THREE.MathUtils.lerp(14, 4, blend),
+      THREE.MathUtils.lerp(20, 14, blend),
+      THREE.MathUtils.lerp(12, -108, blend)
+    )
+    targetObj.position.set(
+      THREE.MathUtils.lerp(8, 0, blend),
+      THREE.MathUtils.lerp(-1, -1.6, blend),
+      THREE.MathUtils.lerp(-12, -118, blend)
+    )
+    targetObj.updateMatrixWorld()
+    keyLightRef.current.intensity = THREE.MathUtils.lerp(2.35, 1.45, blend)
+  })
+
   return (
     <>
-      <primitive object={target} />
+      <primitive object={targetObj} />
       <directionalLight
-        position={[4, 14, -108]}
-        target={target}
-        intensity={1.35}
-        color="#dce6f4"
+        ref={keyLightRef}
+        position={[14, 20, 12]}
+        target={targetObj}
+        intensity={2.35}
+        color="#f2f4f8"
         castShadow={!isMobile}
         shadow-mapSize={[1024, 1024]}
-        shadow-camera-left={-14}
-        shadow-camera-right={14}
-        shadow-camera-top={14}
-        shadow-camera-bottom={-14}
-        shadow-camera-near={1}
-        shadow-camera-far={42}
+        shadow-camera-left={-22}
+        shadow-camera-right={22}
+        shadow-camera-top={20}
+        shadow-camera-bottom={-22}
+        shadow-camera-near={2}
+        shadow-camera-far={72}
         shadow-bias={-0.0005}
+        shadow-normalBias={0.03}
         shadow-radius={4}
+      />
+      <directionalLight
+        position={[-12, 8, -16]}
+        intensity={1.2}
+        color="#92b4db"
       />
     </>
   )
@@ -2475,6 +2505,7 @@ function WorldContent({
   const pipelineCurve = useMemo(() => createPipelineCurve(), [])
   const jetCurve = useMemo(() => createJetFlightCurve(pipelineCurve), [pipelineCurve])
   const jetWorldPosRef = useRef(new THREE.Vector3(1.1, -0.85, 0.6))
+  const smoothProgressRef = useRef(0)
   const scrollVelocityRef = useRef(0)
 
   useEffect(() => {
@@ -2485,6 +2516,16 @@ function WorldContent({
     <>
       <color attach="background" args={['#06070A']} />
       <fog attach="fog" args={['#06070A', 28, 108]} />
+
+      {/* Camera rig mounts FIRST so smoothProgressRef updates before Jet, Tunnel & Vault read it -> ZERO 1-frame lag! */}
+      <CameraChoreographyRig
+        pipelineCurve={pipelineCurve}
+        storyRef={storyRef}
+        smoothProgressRef={smoothProgressRef}
+        scrollVelocityRef={scrollVelocityRef}
+        reducedMotion={reducedMotion}
+        isMobile={isMobile}
+      />
 
       {/* Procedural Twilight HDRI Atmospheric Sky Dome */}
       <ProceduralHdriSky reducedMotion={reducedMotion} />
@@ -2533,37 +2574,19 @@ function WorldContent({
         />
       </Environment>
 
-      {/* Soft Shadow-Casting Key Light (2048x2048 PCFSoftShadowMap) + Cool Rim Light */}
-      <ambientLight intensity={0.18} color="#cfd5df" />
-      <directionalLight
-        position={[14, 20, 12]}
-        intensity={2.35}
-        color="#f7f4ee"
-        castShadow={!isMobile}
-        shadow-mapSize={[2048, 2048]}
-        shadow-camera-left={-28}
-        shadow-camera-right={32}
-        shadow-camera-top={24}
-        shadow-camera-bottom={-32}
-        shadow-camera-near={2}
-        shadow-camera-far={95}
-        shadow-bias={-0.0004}
-        shadow-normalBias={0.03}
-        shadow-radius={4}
+      {/* Single Constant Soft Shadow Key Light (ZERO mid-scroll shader recompilation) */}
+      <ambientLight intensity={0.2} color="#cfd5df" />
+      <UnifiedKeyShadowLight
+        smoothProgressRef={smoothProgressRef}
+        isMobile={isMobile}
       />
-      <directionalLight
-        position={[-12, 8, -16]}
-        intensity={1.2}
-        color="#92b4db"
-      />
-      {/* Soft shadow-casting overhead Data Center Vault light */}
-      <VaultShadowLight isMobile={isMobile} />
+      <ShaderPrewarmer isMobile={isMobile} />
 
       <SupersonicJetFlight
         materials={materials}
         jetCurve={jetCurve}
         jetWorldPosRef={jetWorldPosRef}
-        storyRef={storyRef}
+        smoothProgressRef={smoothProgressRef}
         reducedMotion={reducedMotion}
         isMobile={isMobile}
       />
@@ -2572,6 +2595,7 @@ function WorldContent({
         materials={materials}
         pipelineCurve={pipelineCurve}
         jetWorldPosRef={jetWorldPosRef}
+        smoothProgressRef={smoothProgressRef}
         reducedMotion={reducedMotion}
         isMobile={isMobile}
       />
@@ -2579,48 +2603,32 @@ function WorldContent({
       <GpuFabricActIII
         materials={materials}
         storyRef={storyRef}
+        smoothProgressRef={smoothProgressRef}
         reducedMotion={reducedMotion}
         isMobile={isMobile}
         onHoverNode={onHoverNode}
         onSelectNode={onSelectNode}
       />
 
-      {/* Volumetric Light Shafts (Tunnel Fixtures + Data Center Vault God-Rays) */}
       <VolumetricLightBeams
         pipelineCurve={pipelineCurve}
         reducedMotion={reducedMotion}
         isMobile={isMobile}
       />
 
-      {/* Atmospheric Particles (Hangar Dust + Pipeline Water-Spray Wake + Data Center Motes) */}
       <AtmosphericParticles
         jetWorldPosRef={jetWorldPosRef}
-        storyRef={storyRef}
+        smoothProgressRef={smoothProgressRef}
         reducedMotion={reducedMotion}
         isMobile={isMobile}
       />
 
-      <CameraChoreographyRig
-        pipelineCurve={pipelineCurve}
-        storyRef={storyRef}
-        scrollVelocityRef={scrollVelocityRef}
-        reducedMotion={reducedMotion}
-        isMobile={isMobile}
-      />
-
-      {/* Full Cinema DI Stack: N8AO + 4x MSAA + Halation Bloom + Shutter Motion Blur + Color Grade + AgX */}
+      {/* Lean 60fps Fused Cinema Stack: Halation Bloom + Shutter Motion Blur + Vignette + AgX */}
       {!isMobile && (
-        <EffectComposer multisampling={4}>
-          <N8AO
-            halfRes
-            aoRadius={1.25}
-            intensity={1.15}
-            distanceFalloff={0.85}
-            color="#020305"
-          />
+        <EffectComposer multisampling={0}>
           <Bloom
-            intensity={0.42}
-            luminanceThreshold={1.06}
+            intensity={0.4}
+            luminanceThreshold={1.08}
             luminanceSmoothing={0.28}
             mipmapBlur
           />
@@ -2628,10 +2636,7 @@ function WorldContent({
             velocityRef={scrollVelocityRef}
             reducedMotion={reducedMotion}
           />
-          <BrightnessContrast brightness={0.015} contrast={0.075} />
-          <HueSaturation hue={0} saturation={0.06} />
-          <Vignette eskil={false} offset={0.24} darkness={0.54} />
-          <Noise opacity={0.016} premultiply />
+          <Vignette eskil={false} offset={0.24} darkness={0.5} />
           <ToneMapping mode={ToneMappingMode.AGX} />
         </EffectComposer>
       )}
@@ -2699,8 +2704,8 @@ export default function ExascaleScene3D({
     >
       <WebGLErrorBoundary>
         <Canvas
-          shadows="soft"
-          dpr={isMobile ? [1, 1.5] : [1, 2]}
+          shadows="percentage"
+          dpr={isMobile ? [1, 1.25] : [1, 1.5]}
           camera={{ position: [-4.4, 1.25, 5.5], fov: isMobile ? 54 : 44, near: 0.1, far: 240 }}
           gl={{
             antialias: true,
