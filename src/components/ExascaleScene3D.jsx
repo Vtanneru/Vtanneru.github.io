@@ -3,19 +3,11 @@ import * as THREE from 'three'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { Environment, Lightformer } from '@react-three/drei'
 import {
-  EffectComposer,
-  Bloom,
-  Vignette,
-  ToneMapping,
-} from '@react-three/postprocessing'
-import { ToneMappingMode } from 'postprocessing'
-import {
   createAerospacePBR,
   createIndustrialSteelPBR,
   createRunwayPBR,
   ensureUv2,
 } from './proceduralTextures'
-import { ScrollMotionBlur } from './MotionBlurEffect'
 
 /* ========================================================================== */
 /* GPU CLUSTER TOPOLOGY — 7 PUBLICATIONS MAPPED 1-TO-1 TO 3D GPU MODULES      */
@@ -496,21 +488,20 @@ function useHardwareMaterials() {
     const steel = createIndustrialSteelPBR()
     const runway = createRunwayPBR()
 
-    const stealthAirframe = new THREE.MeshPhysicalMaterial({
+    const stealthAirframe = new THREE.MeshStandardMaterial({
       map: air.map,
       normalMap: air.normalMap,
       normalScale: new THREE.Vector2(0.75, 0.75),
       roughnessMap: air.roughnessMap,
       aoMap: air.aoMap,
       aoMapIntensity: 0.9,
-      metalness: 0.78,
-      roughness: 1.0, // Driven directly by procedural roughnessMap!
-      clearcoat: 0.18,
-      clearcoatRoughness: 0.34,
+      metalness: 0.8,
+      roughness: 0.92,
+      envMapIntensity: 1.35,
       side: THREE.DoubleSide,
     })
 
-    const titanium = new THREE.MeshPhysicalMaterial({
+    const titanium = new THREE.MeshStandardMaterial({
       color: new THREE.Color('#9097a3'),
       normalMap: steel.normalMap,
       normalScale: new THREE.Vector2(0.42, 0.42),
@@ -518,9 +509,8 @@ function useHardwareMaterials() {
       aoMap: steel.aoMap,
       aoMapIntensity: 0.75,
       metalness: 0.95,
-      roughness: 0.65,
-      clearcoat: 0.2,
-      clearcoatRoughness: 0.25,
+      roughness: 0.56,
+      envMapIntensity: 1.45,
     })
 
     const heatBluedTitanium = new THREE.MeshPhysicalMaterial({
@@ -531,38 +521,36 @@ function useHardwareMaterials() {
       aoMap: steel.aoMap,
       aoMapIntensity: 0.85,
       metalness: 0.96,
-      roughness: 0.52,
-      iridescence: 0.62,
+      roughness: 0.5,
+      iridescence: 0.65,
       iridescenceIOR: 1.5,
       iridescenceThicknessMinimum: 185,
       iridescenceThicknessMaximum: 420,
     })
 
-    const pipelineWall = new THREE.MeshPhysicalMaterial({
+    const pipelineWall = new THREE.MeshStandardMaterial({
       map: steel.map,
       normalMap: steel.normalMap,
-      normalScale: new THREE.Vector2(0.95, 0.95),
+      normalScale: new THREE.Vector2(0.92, 0.92),
       roughnessMap: steel.roughnessMap,
       aoMap: steel.aoMap,
       aoMapIntensity: 1.0,
       metalness: 0.88,
-      roughness: 0.88,
-      clearcoat: 0.16,
-      clearcoatRoughness: 0.34,
+      roughness: 0.82,
+      envMapIntensity: 1.3,
       side: THREE.DoubleSide,
     })
 
-    const brushedSteel = new THREE.MeshPhysicalMaterial({
+    const brushedSteel = new THREE.MeshStandardMaterial({
       color: new THREE.Color('#6d7583'),
       normalMap: steel.normalMap,
-      normalScale: new THREE.Vector2(0.65, 0.65),
+      normalScale: new THREE.Vector2(0.62, 0.62),
       roughnessMap: steel.roughnessMap,
       aoMap: steel.aoMap,
       aoMapIntensity: 0.85,
       metalness: 0.92,
-      roughness: 0.7,
-      clearcoat: 0.16,
-      clearcoatRoughness: 0.28,
+      roughness: 0.62,
+      envMapIntensity: 1.4,
       side: THREE.DoubleSide,
     })
 
@@ -632,19 +620,17 @@ function useHardwareMaterials() {
       envMapIntensity: 2.4,
     })
 
-    // Damp weathered runway with crisp HDRI specular sheen & rainwater puddle roughness (zero double-render pass!)
-    const runwaySurface = new THREE.MeshPhysicalMaterial({
+    // Damp weathered runway with crisp HDRI puddle sheen (lean MeshStandardMaterial -> 2x faster pixels!)
+    const runwaySurface = new THREE.MeshStandardMaterial({
       map: runway.map,
       normalMap: runway.normalMap,
       normalScale: new THREE.Vector2(0.8, 0.8),
       roughnessMap: runway.roughnessMap,
       aoMap: runway.aoMap,
       aoMapIntensity: 0.92,
-      metalness: 0.26,
-      roughness: 0.92,
-      clearcoat: 0.38,
-      clearcoatRoughness: 0.22,
-      envMapIntensity: 1.85,
+      metalness: 0.34,
+      roughness: 0.85,
+      envMapIntensity: 2.1,
     })
 
     const terrainGround = new THREE.MeshStandardMaterial({
@@ -1253,7 +1239,7 @@ function SupersonicJetFlight({
     []
   )
 
-  const petalCount = isMobile ? 12 : 18
+  const petalCount = isMobile ? 10 : 14
   const petals = useMemo(
     () => Array.from({ length: petalCount }, (_, i) => ({ angle: (i / petalCount) * Math.PI * 2 })),
     [petalCount]
@@ -1566,12 +1552,10 @@ const REAL_WATER_FRAGMENT = /* glsl */ `
 
   float ripple(vec2 p, float t) {
     float h = 0.0;
-    vec2 q = p + vec2(sin(p.y * 0.42 - t * 2.2) * 0.6, cos(p.x * 0.52 + t * 1.4) * 0.42);
-    h += sin(dot(q, vec2(0.32, 1.35)) - t * 6.8) * 0.42;
-    h += sin(dot(q, vec2(-0.88, 2.45)) - t * 9.6) * 0.26;
-    h += cos(dot(q, vec2(1.45, 4.15)) - t * 13.4) * 0.16;
-    h += sin(dot(q, vec2(-2.15, 7.6)) - t * 17.8) * 0.09;
-    h += cos(dot(q, vec2(3.6, 12.2)) - t * 22.5) * 0.045;
+    vec2 q = p + vec2(sin(p.y * 0.42 - t * 2.2) * 0.55, cos(p.x * 0.52 + t * 1.4) * 0.38);
+    h += sin(dot(q, vec2(0.32, 1.35)) - t * 6.8) * 0.46;
+    h += sin(dot(q, vec2(-0.92, 2.55)) - t * 9.8) * 0.30;
+    h += cos(dot(q, vec2(1.55, 4.45)) - t * 13.8) * 0.17;
     return h;
   }
 
@@ -1906,7 +1890,7 @@ function GpuModule({
   const ledMatRef = useRef(null)
   const baseY = node.pos[1]
 
-  const finCount = isMobile ? 6 : 10
+  const finCount = isMobile ? 5 : 7
   const finPositions = useMemo(() => {
     const arr = []
     for (let i = 0; i < finCount; i++) {
@@ -2243,7 +2227,6 @@ function CameraChoreographyRig({
   pipelineCurve,
   storyRef,
   smoothProgressRef,
-  scrollVelocityRef,
   reducedMotion,
   isMobile,
 }) {
@@ -2314,20 +2297,25 @@ function CameraChoreographyRig({
   const splineLook = useRef(new THREE.Vector3(1.5, -0.45, -0.4))
   const focusOffsetPos = useRef(new THREE.Vector3(0, 0, 0))
   const focusOffsetLook = useRef(new THREE.Vector3(0, 0, 0))
-  const prevCamPos = useRef(new THREE.Vector3(-4.4, 1.25, 5.5))
 
   useFrame((_, delta) => {
     const dt = Math.min(delta, 0.05)
-    const targetP = THREE.MathUtils.clamp(storyRef.current.progress, 0, 1)
+    // Read native browser scroll directly in the render tick -> ZERO rAF phase lag or double-damping!
+    const liveP = THREE.MathUtils.clamp(
+      window.scrollY / Math.max(1, storyRef.current.maxScroll || 1),
+      0,
+      1
+    )
+    storyRef.current.progress = liveP
 
-    // Damp scalar progress ON the C² spline rail itself -> ZERO chord-cutting, ZERO lateral wobble!
+    // Single responsive exponential damper right on the C² spline rail -> silky 60/120fps tracking!
     if (reducedMotion) {
-      smoothProgressRef.current = targetP
+      smoothProgressRef.current = liveP
     } else {
       smoothProgressRef.current = THREE.MathUtils.damp(
         smoothProgressRef.current,
-        targetP,
-        11,
+        liveP,
+        14,
         dt
       )
     }
@@ -2369,9 +2357,8 @@ function CameraChoreographyRig({
     if (reducedMotion) {
       focusOffsetPos.current.set(fx, fy, fz)
       focusOffsetLook.current.set(lx, ly, lz)
-      scrollVelocityRef.current = 0
     } else {
-      const fDamp = 7.5
+      const fDamp = 8.5
       focusOffsetPos.current.x = THREE.MathUtils.damp(focusOffsetPos.current.x, fx, fDamp, dt)
       focusOffsetPos.current.y = THREE.MathUtils.damp(focusOffsetPos.current.y, fy, fDamp, dt)
       focusOffsetPos.current.z = THREE.MathUtils.damp(focusOffsetPos.current.z, fz, fDamp, dt)
@@ -2384,30 +2371,18 @@ function CameraChoreographyRig({
     camera.position.copy(splinePos.current).add(focusOffsetPos.current)
     splineLook.current.add(focusOffsetLook.current)
     camera.lookAt(splineLook.current)
-
-    if (!reducedMotion) {
-      const speed = camera.position.distanceTo(prevCamPos.current) / Math.max(dt, 0.008)
-      const blurStrength = Math.min(0.015, Math.max(0, (speed - 4.5) * 0.00048))
-      scrollVelocityRef.current = THREE.MathUtils.damp(
-        scrollVelocityRef.current,
-        blurStrength,
-        10,
-        dt
-      )
-      prevCamPos.current.copy(camera.position)
-    }
   })
 
   return null
 }
 
-function ShaderPrewarmer({ isMobile }) {
+function ShaderPrewarmer() {
   const { gl, scene, camera } = useThree()
   const compiledRef = useRef(false)
 
   useFrame(() => {
     // Wait until <Environment frames={1}> has populated scene.environment PMREM
-    // so gl.compile compiles the FINAL USE_ENVMAP shader permutations for all 5 acts!
+    // so gl.compile compiles the FINAL USE_ENVMAP + native AgX shader permutations once up-front!
     if (compiledRef.current || !scene.environment) return
     compiledRef.current = true
 
@@ -2418,14 +2393,7 @@ function ShaderPrewarmer({ isMobile }) {
         hiddenMeshes.push(obj)
       }
     })
-    // Match EffectComposer's linear (NoToneMapping) target on desktop so compiled programs are 100% cache-hit!
-    const prevToneMapping = gl.toneMapping
-    if (!isMobile) {
-      gl.toneMapping = THREE.NoToneMapping
-    }
     gl.compile(scene, camera)
-    gl.toneMapping = prevToneMapping
-
     for (let i = 0; i < hiddenMeshes.length; i++) {
       hiddenMeshes[i].visible = false
     }
@@ -2442,8 +2410,7 @@ function UnifiedKeyShadowLight({ smoothProgressRef, isMobile }) {
     return obj
   }, [])
 
-  // Single constant shadow-casting directional light: NEVER toggles castShadow (zero GLSL shader recompiles!)
-  // Smoothly relocates its shadow frustum from the Runway to the GPU Vault as you travel through the pipeline.
+  // Single constant soft shadow light (512x512 PCF -> 4x faster shadow pass, zero GLSL recompiles!)
   useFrame(() => {
     if (!keyLightRef.current) return
     const blend = THREE.MathUtils.smoothstep(smoothProgressRef.current, 0.36, 0.52)
@@ -2458,7 +2425,7 @@ function UnifiedKeyShadowLight({ smoothProgressRef, isMobile }) {
       THREE.MathUtils.lerp(-12, -118, blend)
     )
     targetObj.updateMatrixWorld()
-    keyLightRef.current.intensity = THREE.MathUtils.lerp(2.35, 1.45, blend)
+    keyLightRef.current.intensity = THREE.MathUtils.lerp(2.45, 1.55, blend)
   })
 
   return (
@@ -2468,23 +2435,23 @@ function UnifiedKeyShadowLight({ smoothProgressRef, isMobile }) {
         ref={keyLightRef}
         position={[14, 20, 12]}
         target={targetObj}
-        intensity={2.35}
+        intensity={2.45}
         color="#f2f4f8"
         castShadow={!isMobile}
-        shadow-mapSize={[1024, 1024]}
+        shadow-mapSize={[512, 512]}
         shadow-camera-left={-22}
         shadow-camera-right={22}
         shadow-camera-top={20}
         shadow-camera-bottom={-22}
         shadow-camera-near={2}
         shadow-camera-far={72}
-        shadow-bias={-0.0005}
+        shadow-bias={-0.0006}
         shadow-normalBias={0.03}
         shadow-radius={4}
       />
       <directionalLight
         position={[-12, 8, -16]}
-        intensity={1.2}
+        intensity={1.25}
         color="#92b4db"
       />
     </>
@@ -2506,7 +2473,6 @@ function WorldContent({
   const jetCurve = useMemo(() => createJetFlightCurve(pipelineCurve), [pipelineCurve])
   const jetWorldPosRef = useRef(new THREE.Vector3(1.1, -0.85, 0.6))
   const smoothProgressRef = useRef(0)
-  const scrollVelocityRef = useRef(0)
 
   useEffect(() => {
     return () => materials.dispose()
@@ -2522,7 +2488,6 @@ function WorldContent({
         pipelineCurve={pipelineCurve}
         storyRef={storyRef}
         smoothProgressRef={smoothProgressRef}
-        scrollVelocityRef={scrollVelocityRef}
         reducedMotion={reducedMotion}
         isMobile={isMobile}
       />
@@ -2531,10 +2496,10 @@ function WorldContent({
       <ProceduralHdriSky reducedMotion={reducedMotion} />
 
       {/* Multi-Temperature HDRI Studio Environment Reflections (Warm Key / Cool Rim / Dusk Horizon) */}
-      <Environment resolution={256} frames={1}>
+      <Environment resolution={128} frames={1}>
         <Lightformer
           form="rect"
-          intensity={2.6}
+          intensity={2.7}
           color="#f5f7fb"
           position={[0, 14, 6]}
           rotation={[Math.PI / 2, 0, 0]}
@@ -2542,7 +2507,7 @@ function WorldContent({
         />
         <Lightformer
           form="rect"
-          intensity={1.85}
+          intensity={1.9}
           color="#92b6e0"
           position={[16, 5, -8]}
           rotation={[0, -Math.PI / 2, 0]}
@@ -2550,7 +2515,7 @@ function WorldContent({
         />
         <Lightformer
           form="rect"
-          intensity={1.4}
+          intensity={1.45}
           color="#e5d4c0"
           position={[-14, 4, 4]}
           rotation={[0, Math.PI / 2, 0]}
@@ -2558,7 +2523,7 @@ function WorldContent({
         />
         <Lightformer
           form="ring"
-          intensity={1.25}
+          intensity={1.3}
           color="#b8c9de"
           position={[10, 2, -26]}
           rotation={[0, 0, 0]}
@@ -2566,7 +2531,7 @@ function WorldContent({
         />
         <Lightformer
           form="ring"
-          intensity={1.0}
+          intensity={1.05}
           color="#cad3df"
           position={[0, -6, 0]}
           rotation={[-Math.PI / 2, 0, 0]}
@@ -2575,12 +2540,12 @@ function WorldContent({
       </Environment>
 
       {/* Single Constant Soft Shadow Key Light (ZERO mid-scroll shader recompilation) */}
-      <ambientLight intensity={0.2} color="#cfd5df" />
+      <ambientLight intensity={0.22} color="#cfd5df" />
       <UnifiedKeyShadowLight
         smoothProgressRef={smoothProgressRef}
         isMobile={isMobile}
       />
-      <ShaderPrewarmer isMobile={isMobile} />
+      <ShaderPrewarmer />
 
       <SupersonicJetFlight
         materials={materials}
@@ -2622,24 +2587,6 @@ function WorldContent({
         reducedMotion={reducedMotion}
         isMobile={isMobile}
       />
-
-      {/* Lean 60fps Fused Cinema Stack: Halation Bloom + Shutter Motion Blur + Vignette + AgX */}
-      {!isMobile && (
-        <EffectComposer multisampling={0}>
-          <Bloom
-            intensity={0.4}
-            luminanceThreshold={1.08}
-            luminanceSmoothing={0.28}
-            mipmapBlur
-          />
-          <ScrollMotionBlur
-            velocityRef={scrollVelocityRef}
-            reducedMotion={reducedMotion}
-          />
-          <Vignette eskil={false} offset={0.24} darkness={0.5} />
-          <ToneMapping mode={ToneMappingMode.AGX} />
-        </EffectComposer>
-      )}
     </>
   )
 }
@@ -2709,8 +2656,9 @@ export default function ExascaleScene3D({
           camera={{ position: [-4.4, 1.25, 5.5], fov: isMobile ? 54 : 44, near: 0.1, far: 240 }}
           gl={{
             antialias: true,
-            toneMapping: THREE.ACESFilmicToneMapping,
-            toneMappingExposure: 1.08,
+            stencil: false,
+            toneMapping: THREE.AgXToneMapping,
+            toneMappingExposure: 1.06,
             powerPreference: 'high-performance',
           }}
         >
@@ -2723,6 +2671,11 @@ export default function ExascaleScene3D({
           />
         </Canvas>
       </WebGLErrorBoundary>
+      {/* Zero-GPU-pass cinematic lens vignette */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_54%,rgba(6,7,10,0.48)_100%)]"
+      />
     </div>
   )
 }

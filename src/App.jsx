@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import Lenis from 'lenis'
 import ExascaleScene3D from './components/ExascaleScene3D'
 import Navbar from './components/Navbar'
 import StoryChapterRail from './components/StoryChapterRail'
@@ -9,13 +8,13 @@ import ResearchAndSplitSection from './components/ResearchAndSplitSection'
 import FooterSection from './components/FooterSection'
 
 export default function App() {
-  const lenisRef = useRef(null)
   const progressBarRef = useRef(null)
   const preferredSplitSectionRef = useRef('projects')
 
-  // Shared 60fps scroll & interactive GPU focus ref (zero React re-renders in useFrame)
+  // Shared 60/120fps scroll & interactive GPU focus ref (read directly inside R3F useFrame)
   const storyRef = useRef({
     progress: 0,
+    maxScroll: 1,
     activePubIndex: 0,
     hoveredPubIndex: null,
   })
@@ -24,7 +23,6 @@ export default function App() {
   const [activePubIndex, setActivePubIndex] = useState(0)
   const [hoveredPubIndex, setHoveredPubIndex] = useState(null)
 
-  // Keep storyRef synced cleanly with publication hover/select interactions
   useEffect(() => {
     storyRef.current.activePubIndex = activePubIndex
   }, [activePubIndex])
@@ -34,11 +32,8 @@ export default function App() {
   }, [hoveredPubIndex])
 
   useEffect(() => {
-    const prefersReducedMotion = window.matchMedia(
-      '(prefers-reduced-motion: reduce)'
-    ).matches
-
-    // Cache layout metrics outside the scroll hot path -> ZERO forced layout reflows during scroll
+    // Native browser compositor scrolling (ZERO wheel hijacking, ZERO main-thread scroll blocks!)
+    // Cache layout metrics outside scroll hot path -> ZERO forced layout reflows during scroll.
     const metrics = {
       maxScroll: 1,
       innerHeight: window.innerHeight,
@@ -58,6 +53,8 @@ export default function App() {
         1,
         document.documentElement.scrollHeight - window.innerHeight
       )
+      storyRef.current.maxScroll = metrics.maxScroll
+
       const getTop = (id) => {
         const el = document.getElementById(id)
         return el ? el.getBoundingClientRect().top + scrollY : Infinity
@@ -69,16 +66,11 @@ export default function App() {
       metrics.eduTop = getTop('education')
     }
 
-    let lastScrollY = -1
-    const updateScrollMetrics = (rawScrollY) => {
-      const scrollY =
-        typeof rawScrollY === 'number' ? rawScrollY : window.scrollY
-      if (Math.abs(scrollY - lastScrollY) < 0.05) return
-      lastScrollY = scrollY
-
+    let rafPending = false
+    const syncScrollState = () => {
+      rafPending = false
+      const scrollY = window.scrollY
       const ratio = Math.max(0, Math.min(1, scrollY / metrics.maxScroll))
-
-      // Drive 5-act 3D camera progress directly at 60fps with zero DOM reads or React churn
       storyRef.current.progress = ratio
 
       if (progressBarRef.current) {
@@ -111,39 +103,22 @@ export default function App() {
       setActiveSection((prev) => (prev === nextSection ? prev : nextSection))
     }
 
-    measureLayout()
-    updateScrollMetrics(window.scrollY)
-
-    const lenis = new Lenis({
-      duration: prefersReducedMotion ? 0.01 : 0.92,
-      easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
-      orientation: 'vertical',
-      gestureOrientation: 'vertical',
-      smoothWheel: !prefersReducedMotion,
-      wheelMultiplier: 0.88,
-      touchMultiplier: 1.35,
-    })
-
-    lenisRef.current = lenis
-    lenis.on('scroll', (e) => {
-      updateScrollMetrics(e.scroll)
-    })
-
-    let rafId = 0
-    const onRaf = (time) => {
-      lenis.raf(time)
-      rafId = window.requestAnimationFrame(onRaf)
+    const onScroll = () => {
+      if (!rafPending) {
+        rafPending = true
+        window.requestAnimationFrame(syncScrollState)
+      }
     }
-    rafId = window.requestAnimationFrame(onRaf)
 
-    const onNativeScroll = () => updateScrollMetrics(window.scrollY)
     const onResize = () => {
       measureLayout()
-      lastScrollY = -1
-      updateScrollMetrics(window.scrollY)
+      syncScrollState()
     }
 
-    window.addEventListener('scroll', onNativeScroll, { passive: true })
+    measureLayout()
+    syncScrollState()
+
+    window.addEventListener('scroll', onScroll, { passive: true })
     window.addEventListener('resize', onResize, { passive: true })
 
     let resizeObserver = null
@@ -153,12 +128,9 @@ export default function App() {
     }
 
     return () => {
-      window.cancelAnimationFrame(rafId)
       resizeObserver?.disconnect()
-      window.removeEventListener('scroll', onNativeScroll)
+      window.removeEventListener('scroll', onScroll)
       window.removeEventListener('resize', onResize)
-      lenis.destroy()
-      lenisRef.current = null
     }
   }, [])
 
@@ -175,16 +147,15 @@ export default function App() {
       '(prefers-reduced-motion: reduce)'
     ).matches
 
-    if (lenisRef.current) {
-      lenisRef.current.scrollTo(target, {
-        offset: sectionId === 'hero' ? 0 : -16,
-        duration: prefersReducedMotion ? 0 : 1.15,
-      })
-    } else {
-      target.scrollIntoView({
-        behavior: prefersReducedMotion ? 'auto' : 'smooth',
-      })
-    }
+    const top =
+      sectionId === 'hero'
+        ? 0
+        : Math.max(0, target.getBoundingClientRect().top + window.scrollY - 16)
+
+    window.scrollTo({
+      top,
+      behavior: prefersReducedMotion ? 'auto' : 'smooth',
+    })
   }, [])
 
   return (
